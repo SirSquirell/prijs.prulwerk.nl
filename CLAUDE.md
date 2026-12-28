@@ -48,23 +48,20 @@ In alle andere gevallen: council of zelf beslissen, vastleggen in `docs/besluite
 
 ## prulwerk.nl: dingen die je niet doet
 
-Het domein draait op Vimexx (registratie), Cloudflare (DNS, Free plan) en GitHub Pages (hosting). Er
-hangt echte mail aan het domein.
+Het domein draait op Vimexx (registratie) en Cloudflare (DNS, Free plan). Deze site draait als statische
+Worker `prijswacht-site` op Cloudflare (besluit 0011), andere prulwerk-sites op GitHub Pages. Er hangt
+echte mail aan het domein.
 
-- **Proxy uit op elk DNS-record** (`"proxied": false`). Met de oranje wolk aan krijgt GitHub geen
-  certificaat en gaat de mail stuk.
+- **Proxy uit op elk DNS-record** (`"proxied": false`), behalve `prijs`. Met de oranje wolk aan krijgt
+  GitHub geen certificaat en gaat de mail stuk. `prijs` hangt niet aan GitHub en beheert Cloudflare zelf.
 - **Geen CAA-record toevoegen.**
 - **Mailrecords niet aanraken**: MX, de TXT op `@`, `_dmarc`, `x._domainkey`, en A/AAAA op `mail`,
   `smtp`, `pop`, `ftp`.
-- **Geen Worker op een custom domain onder prulwerk.nl.** Dat maakt een geproxied record. De API
-  blijft op `*.workers.dev`.
-- **Geen deploy-workflow voor Pages.** De repo-root wordt rechtstreeks geserveerd, branch `main`,
-  map `/`. Daarom heeft de frontend geen buildstap.
+- **Alleen de site zelf op een custom domain.** De API blijft op `*.workers.dev`.
+- **Alleen `bouw-site.mjs` bepaalt wat publiek is.** Nieuw bestand voor de site: daar toevoegen, anders
+  geeft het 404.
 
-Subdomein live zetten: `CNAME`-bestand met `prijs.prulwerk.nl` in de root, `.nojekyll` in de root,
-één record `CNAME prijs → sirsquirell.github.io` (proxy uit), Pages aan op `main` `/`, daarna
-"Enforce HTTPS" zodra GitHub het certificaat heeft. Een certificaatwaarschuwing in de tussentijd is
-normaal.
+Site uitrollen, vanuit de root: `npx wrangler@4 deploy` (na `npx wrangler login`).
 
 ## Huisstijl
 
@@ -81,4 +78,4 @@ geen uitroeptekens, geen marketing.
 - Na elke fase: `docs/status.md` bijwerken (wat werkt, wat niet, wat is de volgende stap) en één kort
   bericht aan Mathijs met de link en wat hij kan proberen.
 - Tests voor de oordeellogica en de prijsparsers zijn verplicht. Dat is waar fouten pijn doen.
-- Geheimen nooit in de repo. De repo is publiek.
+- Geheimen nooit in de repo, ook niet als hij privé is.

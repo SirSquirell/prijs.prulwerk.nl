@@ -1,0 +1,18 @@
+# De site (statisch). De API staat apart in worker/ en verandert hierdoor niet.
+# Welke bestanden publiek zijn staat in bouw-site.mjs. De rest van de repo gaat nooit mee.
+name = "prijswacht-site"
+account_id = "7b1b25c1f0b0a98c7f77a7a6a08d868b"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+
+[build]
+command = "node bouw-site.mjs"
+
+[assets]
+directory = "dist"
+not_found_handling = "none"
+
+[[routes]]
+pattern = "prijs.prulwerk.nl"
+custom_domain = true

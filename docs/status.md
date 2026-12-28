@@ -43,7 +43,8 @@ zodra deze branch op `main` staat (GitHub Pages serveert `main` `/`). Het DNS-re
 - De EU-verplichte "laagste prijs 30 dagen" wordt nog niet uitgelezen.
 - Doelprijs en meldingen staan nog niet in de app (fase 4).
 - Op iPhone kan prijswacht niet in het deelmenu (Apple staat dat websites niet toe): kopiëren en plakken.
-- "Enforce HTTPS" in de Pages-instellingen aanzetten zodra GitHub het certificaat heeft.
+- De zes tests onder "link plakken" in `worker/test/items.test.js` falen sinds begin november: `NOW` staat
+  vast op 9 oktober, dus de testsessie van 30 dagen is verlopen. Met een datum van nu slagen ze.
 
 ## Hardening 9 oktober (besluit 0010)
 
@@ -55,6 +56,7 @@ zodra deze branch op `main` staat (GitHub Pages serveert `main` `/`). Het DNS-re
 
 ## Beheer
 
+- Site uitrollen: `npx wrangler@4 deploy` in de root (besluit 0011).
 - Deployen: `cd worker && npm ci && ./scripts/deploy.sh` met `CLOUDFLARE_API_TOKEN` in de omgeving.
 - Eerste beheerder of passkey kwijt: `node worker/scripts/setup-invite.js` (of `--herstel`). De link
   verschijnt alleen in die uitvoer, 24 uur geldig. Nooit in een commit of in dit bestand zetten.

@@ -1,7 +1,7 @@
 # Architectuur
 
 ```
-prijs.prulwerk.nl                  GitHub Pages, repo-root, geen buildstap
+prijs.prulwerk.nl                  Cloudflare Worker prijswacht-site, alleen statische bestanden
   index.html + app.js (ES modules), manifest.webmanifest, sw.js (PWA + push)
         │ fetch, Authorization: Bearer <sessietoken>
         ▼
@@ -18,7 +18,7 @@ Alles op het gratis plan van Cloudflare en GitHub. Eén account dat Mathijs moet
 ## Repo-indeling
 
 ```
-/                 de frontend (Pages serveert dit rechtstreeks)
+/                 de frontend (bouw-site.mjs zet de sitebestanden in dist/)
   index.html, app.js, styles.css, sw.js, manifest.webmanifest
   favicon.svg, favicon-light.svg, favicon-32.png, apple-touch-icon.png
   CNAME, .nojekyll
@@ -27,7 +27,7 @@ Alles op het gratis plan van Cloudflare en GitHub. Eén account dat Mathijs moet
 ```
 
 De frontend heeft bewust geen bundler. Plain ES modules, eventueel één kleine library via een vaste
-CDN-versie. Zo blijft "Pages serveert de root" kloppen zonder workflow.
+CDN-versie. Uitrollen is alleen kopiëren en `wrangler deploy`, zonder workflow.
 
 ## Datamodel (D1)
 
