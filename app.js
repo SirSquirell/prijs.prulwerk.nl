@@ -1,7 +1,7 @@
 // prijswacht: een paar schermen, een hash-router, geen framework.
 import { api, ApiError, getToken, setToken } from "./api.js";
 import { priceChart } from "./chart.js";
-import { h, icon, ICONS } from "./dom.js";
+import { h, icon, ICONS, s } from "./dom.js";
 import { blackFriday, deltaText, euro, offerMeta, when } from "./format.js";
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from "./vendor/simplewebauthn-browser-14.0.0.js";
 
@@ -137,6 +137,21 @@ function brand() {
   );
 }
 
+// Grogg met een tekstballon: hooguit een keer per scherm, met tekst die er anders ook al stond.
+function grogg(content) {
+  return h(
+    "div",
+    { class: "grogg" },
+    h(
+      "div",
+      { class: "bubble" },
+      content,
+      s("svg", { width: 22, height: 16, viewBox: "0 0 22 16", "aria-hidden": "true" }, s("path", { d: "M1.5 1.5 L11 14.5 L20.5 1.5" }), s("rect", { x: 2.6, y: -0.4, width: 16.8, height: 2.2 })),
+    ),
+    h("img", { src: "/grogg.webp", alt: "", width: 343, height: 264 }),
+  );
+}
+
 function tabs(active) {
   const tab = (href, label, paths, key) =>
     h("a", { href, "aria-current": active === key ? "page" : null }, icon(paths), label);
@@ -261,8 +276,8 @@ function loginScreen() {
     brand(),
     h(
       "div",
-      { class: "stack", style: { marginTop: "40px", gap: "14px" } },
-      h("h1", { class: "hero" }, "zeg wat je wilt hebben. wij letten op de prijs."),
+      { class: "stack", style: { marginTop: "8px", gap: "14px" } },
+      grogg(h("h1", { class: "hero" }, "zeg wat je wilt hebben. wij letten op de prijs.")),
       h("p", { class: "muted" }, "we volgen het bij nederlandse winkels en melden het als het zakt. rond black friday zeggen we ook of de korting echt is."),
     ),
     inAppBrowser || !browserSupportsWebAuthn() ? inAppWarning() : h("div", { class: "stack" }, btn, err),
@@ -413,7 +428,7 @@ async function listScreen() {
       "a",
       { class: "item", href: `#/item/${it.id}` },
       h("div", { class: "between" }, h("span", { class: "name" }, it.name), h("span", { class: `price${it.price == null ? " unknown" : ""}` }, euro(it.price))),
-      h("div", { class: "between small" }, h("span", { class: "muted" }, sub), d ? h("span", { class: `mono ${d.cls}` }, d.text) : null),
+      h("div", { class: "between small" }, h("span", { class: "muted" }, sub), d ? h("span", { class: `num ${d.cls}` }, d.text) : null),
     );
   });
 
@@ -442,7 +457,7 @@ async function listScreen() {
       ),
       items.length
         ? h("div", { class: "stack" }, items)
-        : h("div", { class: "card" }, h("p", { class: "muted" }, "je volgt nog niets. plak de link van een product bij toevoegen."), h("a", { class: "btn", href: "#/toevoegen" }, "iets toevoegen")),
+        : h("div", { class: "stack", style: { gap: "16px" } }, grogg(h("p", {}, "je volgt nog niets. plak de link van een product bij toevoegen.")), h("a", { class: "btn", href: "#/toevoegen" }, "iets toevoegen")),
     ),
     tabs("lijst"),
   );
@@ -762,7 +777,7 @@ async function adminPanel() {
           "div",
           { class: "stack", style: { gap: "8px" } },
           h("span", { class: "label" }, "uitnodigingen"),
-          invites.slice(0, 10).map((i) => h("div", { class: "between small" }, h("span", {}, i.name || "zonder naam"), h("span", { class: `mono ${i.status === "open" ? "down" : "flat"}` }, i.status))),
+          invites.slice(0, 10).map((i) => h("div", { class: "between small" }, h("span", {}, i.name || "zonder naam"), h("span", { class: `num ${i.status === "open" ? "down" : "flat"}` }, i.status))),
         )
       : null,
   );

@@ -1,6 +1,6 @@
 # Status
 
-Bijgewerkt: 2026-10-09
+Bijgewerkt: 2026-12-29
 
 ## Waar we staan
 
@@ -31,7 +31,7 @@ zodra deze branch op `main` staat (GitHub Pages serveert `main` `/`). Het DNS-re
 - Schermen: inloggen, uitnodiging, klaar (met uitleg beginscherm), je lijst met black friday-aftelling,
   item met grafiek (laagste prijs per dag, 90d laag/mediaan/hoog) en prijs per winkel, account.
 - Waarschuwing in browsers van apps (whatsapp e.d.): eerst openen in safari of chrome.
-- PWA: manifest, iconen (prulwerk-kaart met dalende lijn), service worker.
+- PWA: manifest, iconen (groene kaart met dalende lijn), service worker.
 - CSP zonder externe scripts; de passkey-library staat in `vendor/`. Alle tekst via `textContent`.
 - 91 tests, waaronder echte passkey-registraties en -logins met een nep-authenticator, plus een
   doorloop in Chromium met een virtuele passkey (uitnodiging → lijst → item → uitnodigen → uitloggen →
@@ -44,6 +44,14 @@ zodra deze branch op `main` staat (GitHub Pages serveert `main` `/`). Het DNS-re
 - Doelprijs en meldingen staan nog niet in de app (fase 4).
 - Op iPhone kan prijswacht niet in het deelmenu (Apple staat dat websites niet toe): kopiëren en plakken.
 - "Enforce HTTPS" in de Pages-instellingen aanzetten zodra GitHub het certificaat heeft.
+
+## Groene huisstijl (29 december, besluit 0011)
+
+- De frontend heeft de huisstijl van prulwerk.nl: licht, groen, Plus Jakarta Sans zelf gehost, Grogg op
+  het inlogscherm en de lege lijst. Donkere modus en `favicon-light.svg` zijn weg, de CSP laat geen
+  Google Fonts meer toe, cacheversie `prijswacht-v5`. Functies, teksten en de Worker zijn niet veranderd.
+- Staat live zodra dit op `main` staat. Nog niet op een echte telefoon bekeken.
+- prulwerk.nl heeft een nieuwe schermafdruk nodig (`prijswacht.webp` in die repo).
 
 ## Hardening 9 oktober (besluit 0010)
 

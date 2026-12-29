@@ -1,6 +1,6 @@
 // Lijngrafiek van de laagste prijs per dag. Klein en zonder library.
 import { dayLabel, euro } from "./format.js";
-import { s } from "./dom.js";
+import { h, s } from "./dom.js";
 
 const W = 316;
 const H = 150;
@@ -26,14 +26,14 @@ export function priceChart(series, { today } = {}) {
   const last = pts[pts.length - 1];
   const label = `prijsverloop: laagst ${euro(min)}, hoogst ${euro(max)}, nu ${euro(last.low)}`;
 
-  return s(
+  const svg = s(
     "svg",
-    { class: "chart", viewBox: `0 0 ${W} ${H + 16}`, role: "img", "aria-label": label },
+    { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label },
     s("line", { class: "grid", x1: 0, x2: W, y1: y(min), y2: y(min) }),
     s("line", { class: "grid", x1: 0, x2: W, y1: y(max), y2: y(max) }),
     s("polyline", { class: "line", points: line }),
     s("circle", { class: "dot", cx: x(last.day), cy: y(last.low), r: 5 }),
-    s("text", { x: 0, y: H + 12 }, dayLabel(pts[0].day)),
-    s("text", { x: W, y: H + 12, "text-anchor": "end" }, "nu"),
   );
+  // De datums staan buiten de svg: daarbinnen schalen ze mee en worden ze op een telefoon te klein.
+  return h("div", {}, svg, h("div", { class: "chart-days", "aria-hidden": "true" }, h("span", {}, dayLabel(pts[0].day)), h("span", {}, "nu")));
 }

@@ -68,9 +68,11 @@ normaal.
 
 ## Huisstijl
 
-Prulwerk-familie: donker als basis, dikke koppen, één accent. Voor dit project is het accent
-**blauw** (Mathijs' lievelingskleur). Alle tokens staan in `docs/design/tokens.css`. Zet nergens
-anders een hexwaarde neer.
+De groene huisstijl van prulwerk.nl (besluit 0011): lichtgroene grond, witte vlakken met een rand,
+donkergroene tekst, groen accent, ronde knoppen, Plus Jakarta Sans (zelf gehost). Eén lichte modus,
+geen donkere modus en geen schakelaar. Grogg met tekstballon hooguit één keer per scherm, met wat er
+toe doet. Niets kleiner dan 13px, geen monospace labels. Alle tokens staan in
+`docs/design/tokens.css` en in `:root` van `styles.css`. Zet nergens anders in de CSS een hexwaarde neer.
 
 Toon in de UI: Nederlands, kleine letters, droog. Zegt wat het doet, belooft niets. Geen emoji,
 geen uitroeptekens, geen marketing.
