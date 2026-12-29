@@ -20,7 +20,7 @@ Alles op het gratis plan van Cloudflare en GitHub. Eén account dat Mathijs moet
 ```
 /                 de frontend (Pages serveert dit rechtstreeks)
   index.html, app.js, styles.css, sw.js, manifest.webmanifest
-  favicon.svg, favicon-light.svg, favicon-32.png, apple-touch-icon.png
+  favicon.svg, favicon-32.png, apple-touch-icon.png
   CNAME, .nojekyll
 /worker/          de Cloudflare Worker (wrangler.toml, src/, test/, migrations/)
 /docs/            deze brief, besluiten, status
