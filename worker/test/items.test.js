@@ -175,6 +175,20 @@ describe("link plakken", () => {
     expect((await call("/api/items", mathijs)).body.items[0]).toMatchObject({ refused: "coolblue", price: null, verdict: null });
   });
 
+  it("weggehaalde verkeerde link opnieuw toevoegen: een eigen item, niet terug bij het oude", async () => {
+    const { body } = await call("/api/items", mathijs, { body: { url: CB } });
+    await call(`/api/items/${body.id}/winkels`, mathijs, { body: { url: MM } });
+    const wrong = await env.DB.prepare("SELECT id FROM offers WHERE url = ?1").bind(MM).first();
+    await call(`/api/items/${body.id}/winkels/${wrong.id}`, mathijs, { method: "DELETE" });
+
+    const again = await call("/api/items", mathijs, { body: { url: MM } });
+    expect(again.status).toBe(200);
+    expect(again.body.id).not.toBe(body.id);
+    expect(again.body.existing).toBe(false);
+    const list = (await call("/api/items", mathijs)).body.items;
+    expect(list.map((i) => i.shops)).toEqual([1, 1]);
+  });
+
   it("verkeerde winkel weg: de goede wordt daarna gewoon geaccepteerd", async () => {
     const AMZ = "https://www.amazon.nl/dp/B0F2TT8Q7M";
     const noEan = `<script type="application/ld+json">{"@type":"Product","name":"Switch 2","offers":{"@type":"Offer","price":460}}</script>`;
