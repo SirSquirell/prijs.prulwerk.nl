@@ -59,7 +59,7 @@ describe("uitnodiging + passkey", () => {
     expect((await register(invite, await createAuthenticator())).status).toBe(200);
     const again = await call("/api/registreren/opties", { body: { invite, name: "x" } });
     expect(again.status).toBe(410);
-    expect(again.body.fout).toBe("deze link is al gebruikt of verlopen");
+    expect(again.body.fout).toBe("Deze link is al gebruikt of verlopen.");
   });
 
   it("openen of opties vragen verbruikt de uitnodiging niet (whatsapp-voorbeeld, afgebroken poging)", async () => {
@@ -241,7 +241,7 @@ describe("invoer", () => {
         env,
       );
       expect(res.status).toBe(400);
-      expect((await res.json()).fout).toBe("ongeldige json");
+      expect((await res.json()).fout).toBe("Ongeldige json.");
     }
   });
 });

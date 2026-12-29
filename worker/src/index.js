@@ -1,3 +1,4 @@
+import { queueWatchdog, sendNextAlert } from "./alerts.js";
 import {
   cleanupAuth,
   createInvite,
@@ -19,15 +20,19 @@ import { checkOffer } from "./check.js";
 import { BATCH_SIZE, CHECK_INTERVAL_MIN } from "./config.js";
 import { claimDue, healthSummary } from "./db.js";
 import { HttpError, corsHeaders, json, readJson } from "./http.js";
-import { addItem, addShop, itemDetail, listItems, unwatch } from "./items.js";
-import { isoNow } from "./time.js";
+import { addItem, addShop, itemDetail, listItems, removeShop, saveWatch, unwatch } from "./items.js";
+import { publicKey, sendToUser, subscribe, unsubscribe } from "./push.js";
+import { isoNow, localHour } from "./time.js";
 
 export default {
   async scheduled(controller, env, ctx) {
     const now = isoNow(new Date(controller.scheduledTime));
-    await runChecks(env, now);
+    const minute = now.slice(14, 16);
     // Eens per uur opruimen: verlopen challenges, sessies en uitnodigingen.
-    if (now.slice(14, 16) === "00") await cleanupAuth(env.DB, now);
+    if (minute === "00") await cleanupAuth(env.DB, now);
+    if (minute === "30" && localHour(now) === 9) await queueWatchdog(env.DB, now);
+    // Ligt er een melding klaar, dan verstuurt deze minuut die in plaats van een prijs op te halen.
+    if (!(await sendNextAlert(env, now))) await runChecks(env, now);
   },
 
   async fetch(request, env) {
@@ -41,7 +46,7 @@ export default {
         response = json({ fout: err.message }, err.status);
       } else {
         console.error(err?.stack ?? String(err));
-        response = json({ fout: "er ging iets mis" }, 500);
+        response = json({ fout: "Er ging iets mis." }, 500);
       }
     }
     for (const [k, v] of Object.entries(cors)) response.headers.set(k, v);
@@ -77,12 +82,36 @@ async function route(request, env, now) {
   if (method === "POST" && path === "/api/items") return json(await addItem(env, await requireUser(env, request, now), await readJson(request), now));
   const item = path.match(/^\/api\/items\/(\d+)$/);
   if (method === "GET" && item) return json(await itemDetail(env, await requireUser(env, request, now), Number(item[1]), now));
+  if (method === "PUT" && item) {
+    await saveWatch(env, await requireUser(env, request, now), Number(item[1]), await readJson(request));
+    return json({ ok: true });
+  }
   if (method === "DELETE" && item) {
     await unwatch(env, await requireUser(env, request, now), Number(item[1]));
     return json({ ok: true });
   }
   const shop = path.match(/^\/api\/items\/(\d+)\/winkels$/);
   if (method === "POST" && shop) return json(await addShop(env, await requireUser(env, request, now), Number(shop[1]), await readJson(request), now));
+
+  const oneShop = path.match(/^\/api\/items\/(\d+)\/winkels\/(\d+)$/);
+  if (method === "DELETE" && oneShop) {
+    await removeShop(env, await requireUser(env, request, now), Number(oneShop[1]), Number(oneShop[2]));
+    return json({ ok: true });
+  }
+
+  // Meldingen
+  if (path === "/api/meldingen") {
+    const user = await requireUser(env, request, now);
+    if (method === "GET") return json({ key: publicKey(env) });
+    if (method === "POST") await subscribe(env, user, await readJson(request), now);
+    else if (method === "DELETE") await unsubscribe(env, user, await readJson(request));
+    else throw new HttpError(405, "Niet toegestaan.");
+    return json({ ok: true });
+  }
+  if (method === "POST" && path === "/api/meldingen/test") {
+    const user = await requireUser(env, request, now);
+    return json({ outcome: await sendToUser(env, user.id, { title: "Prijswacht", body: "Meldingen werken.", url: "/#/account", tag: "test" }) });
+  }
 
   // Beheer
   if (path === "/api/beheer/uitnodigingen") {
@@ -91,6 +120,7 @@ async function route(request, env, now) {
     if (method === "POST") {
       const body = await readJson(request);
       const userId = Number.isInteger(body.userId) ? body.userId : null;
+      if (userId && !(await env.DB.prepare(`SELECT 1 FROM users WHERE id = ?1`).bind(userId).first())) throw new HttpError(404, "Niet gevonden.");
       const name = typeof body.name === "string" ? body.name.trim().slice(0, 40) || null : null;
       const { token, expiresAt } = await createInvite(env.DB, { name, userId, createdBy: admin.id }, now);
       return json({ link: inviteLink(env, token), expires_at: expiresAt });
@@ -106,7 +136,7 @@ async function route(request, env, now) {
     return json({ ok: true });
   }
 
-  throw new HttpError(404, "niet gevonden");
+  throw new HttpError(404, "Niet gevonden.");
 }
 
 export async function runChecks(env, now, fetchImpl = fetch) {

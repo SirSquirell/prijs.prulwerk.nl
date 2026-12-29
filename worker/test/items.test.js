@@ -2,8 +2,10 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createSession } from "../src/auth.js";
 import worker, { runChecks } from "../src/index.js";
+import { addItem } from "../src/items.js";
 
-const NOW = "2026-10-09T10:00:00Z";
+// Sessies lopen af tegen de echte klok, dus geen vaste datum: anders valt deze test na 30 dagen om.
+const NOW = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 const ld = (name, price, gtin) =>
   `<html><head><title>${name} | Winkel</title></head><body><script type="application/ld+json">${JSON.stringify({
     "@type": "Product",
@@ -57,7 +59,7 @@ describe("link plakken", () => {
     const added = await call("/api/items", mathijs, { body: { url: `bekijk dit: ${CB}?utm_source=app` } });
     expect(added.status).toBe(200);
     let list = (await call("/api/items", mathijs)).body;
-    expect(list.items[0]).toMatchObject({ name: "nieuw item bij coolblue", price: null, pending: true });
+    expect(list.items[0]).toMatchObject({ name: "Nieuw item bij Coolblue", price: null, pending: true });
 
     await cron({ [CB]: ld("Nintendo Switch 2", 469, EAN) }, 1);
     list = (await call("/api/items", mathijs)).body;
@@ -117,5 +119,85 @@ describe("link plakken", () => {
 
   it("zonder inloggen kan niemand iets toevoegen", async () => {
     expect((await call("/api/items", "x".repeat(43), { body: { url: CB } })).status).toBe(401);
+  });
+
+  it("korte link uit de amazon-app wordt eerst gevolgd", async () => {
+    const f = async (url) => {
+      expect(url).toBe("https://amzn.eu/d/abc123");
+      return new Response(null, { status: 301, headers: { Location: "https://www.amazon.nl/dp/B0F2TT8Q7M?ref_=cm_sw_r" } });
+    };
+    await addItem(env, { id: 1 }, { url: "Kijk https://amzn.eu/d/abc123" }, NOW, f);
+    expect(await env.DB.prepare("SELECT shop, url FROM offers").first()).toEqual({ shop: "amazon", url: "https://www.amazon.nl/dp/B0F2TT8Q7M" });
+    const dood = async () => new Response("", { status: 404 });
+    await expect(addItem(env, { id: 1 }, { url: "https://a.co/d/x" }, NOW, dood)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("andere EAN bij hetzelfde item geplakt: die prijs telt niet", async () => {
+    const a = await call("/api/items", mathijs, { body: { url: CB } });
+    await cron({ [CB]: ld("Switch 2", 469, EAN) }, 1);
+    await call(`/api/items/${a.body.id}/winkels`, mathijs, { body: { url: MM } });
+    await cron({ [CB]: ld("Switch 2", 469, EAN), [MM]: ld("Switch Lite", 199, "0012345678905") }, 1);
+    const d = (await call(`/api/items/${a.body.id}`, mathijs)).body;
+    expect(d).toMatchObject({ price: 46900, shop: "coolblue" });
+    expect(d.offers.find((o) => o.shop === "mediamarkt")).toMatchObject({ status: "ander_product", price: null });
+  });
+
+  it("winkel weghalen; de laatste niet, en andermans item niet", async () => {
+    const a = await call("/api/items", mathijs, { body: { url: CB } });
+    await call(`/api/items/${a.body.id}/winkels`, mathijs, { body: { url: MM } });
+    const offers = (await call(`/api/items/${a.body.id}`, mathijs)).body.offers;
+    const mm = offers.find((o) => o.shop === "mediamarkt").id;
+    expect((await call(`/api/items/${a.body.id}/winkels/${mm}`, sanne, { method: "DELETE" })).status).toBe(404);
+    expect((await call(`/api/items/${a.body.id}/winkels/${mm}`, mathijs, { method: "DELETE" })).status).toBe(200);
+    const over = (await call(`/api/items/${a.body.id}`, mathijs)).body.offers;
+    expect(over.map((o) => o.shop)).toEqual(["coolblue"]);
+    expect((await call(`/api/items/${a.body.id}/winkels/${over[0].id}`, mathijs, { method: "DELETE" })).status).toBe(400);
+    // opnieuw plakken zet hem weer aan
+    await call(`/api/items/${a.body.id}/winkels`, mathijs, { body: { url: MM } });
+    expect((await call(`/api/items/${a.body.id}`, mathijs)).body.offers).toHaveLength(2);
+  });
+
+  it("doelprijs bewaren, en alleen bij je eigen item", async () => {
+    const a = await call("/api/items", mathijs, { body: { url: CB } });
+    const put = (token, body) => call(`/api/items/${a.body.id}`, token, { method: "PUT", body });
+    expect((await put(mathijs, { target: 29900, every_drop: false })).status).toBe(200);
+    expect((await call(`/api/items/${a.body.id}`, mathijs)).body).toMatchObject({ target: 29900, every_drop: false });
+    expect((await put(mathijs, { target: null })).status).toBe(200);
+    expect((await call(`/api/items/${a.body.id}`, mathijs)).body).toMatchObject({ target: null, every_drop: true });
+    expect((await put(mathijs, { target: -5 })).status).toBe(400);
+    expect((await put(mathijs, { target: 1.5 })).status).toBe(400);
+    expect((await put(sanne, { target: 100 })).status).toBe(404);
+  });
+
+  it("elke winkel weigert: dat staat in de lijst", async () => {
+    await call("/api/items", mathijs, { body: { url: CB } });
+    await runChecks(env, NOW, async (u) => new Response("", { status: String(u).endsWith("robots.txt") ? 200 : 403 }));
+    expect((await call("/api/items", mathijs)).body.items[0]).toMatchObject({ refused: "coolblue", price: null, verdict: null });
+  });
+
+  it("verkeerde winkel weg: de goede wordt daarna gewoon geaccepteerd", async () => {
+    const AMZ = "https://www.amazon.nl/dp/B0F2TT8Q7M";
+    const noEan = `<script type="application/ld+json">{"@type":"Product","name":"Switch 2","offers":{"@type":"Offer","price":460}}</script>`;
+    const pages = { [AMZ]: noEan, [CB]: ld("Switch Lite", 400, "0012345678905"), [MM]: ld("Switch 2", 459, EAN) };
+    const a = await call("/api/items", mathijs, { body: { url: AMZ } });
+    await cron(pages, 1);
+    await call(`/api/items/${a.body.id}/winkels`, mathijs, { body: { url: CB } });
+    await cron(pages, 1);
+    const bad = (await call(`/api/items/${a.body.id}`, mathijs)).body.offers.find((o) => o.shop === "coolblue").id;
+    await call(`/api/items/${a.body.id}/winkels/${bad}`, mathijs, { method: "DELETE" });
+    await call(`/api/items/${a.body.id}/winkels`, mathijs, { body: { url: MM } });
+    await cron(pages, 1);
+    expect((await call(`/api/items/${a.body.id}`, mathijs)).body).toMatchObject({ price: 45900, shop: "mediamarkt" });
+  });
+
+  it("een volger kan geen winkel weghalen bij een item dat anderen ook volgen; de beheerder wel", async () => {
+    const a = await call("/api/items", mathijs, { body: { url: CB } });
+    await call("/api/items", sanne, { body: { url: CB } });
+    await call(`/api/items/${a.body.id}/winkels`, mathijs, { body: { url: MM } });
+    const d = (await call(`/api/items/${a.body.id}`, sanne)).body;
+    expect(d.followers).toBe(2);
+    const path = `/api/items/${a.body.id}/winkels/${d.offers[0].id}`;
+    expect((await call(path, sanne, { method: "DELETE" })).status).toBe(403);
+    expect((await call(path, mathijs, { method: "DELETE" })).status).toBe(200);
   });
 });

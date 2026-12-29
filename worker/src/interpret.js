@@ -59,8 +59,9 @@ function joinWholeFraction(whole, fraction) {
 function amazonStock(text) {
   const t = text.replace(/\s+/g, " ").trim().toLowerCase();
   if (!t) return null;
-  if (/op voorraad|nog maar \d+ op voorraad|in stock/.test(t)) return true;
-  if (/niet (op voorraad|beschikbaar|leverbaar)|currently unavailable|momenteel niet/.test(t)) return false;
+  // Eerst de ontkenning: "niet op voorraad" bevat ook "op voorraad".
+  if (/niet (meer )?(op voorraad|beschikbaar|leverbaar)|uitverkocht|momenteel niet|out of stock|not in stock|unavailable/.test(t)) return false;
+  if (/op voorraad|in stock/.test(t)) return true;
   return null;
 }
 

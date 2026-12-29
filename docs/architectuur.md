@@ -9,7 +9,6 @@ prijswacht.<account>.workers.dev   Cloudflare Worker (map worker/)
   ├─ HTTP-API: auth, items, offers, prijsgeschiedenis, instellingen
   ├─ Cron Trigger: prijzen ophalen in batches
   ├─ D1 (SQLite): alle data
-  ├─ Workers AI: winkelresultaten matchen, oordeelzinnen schrijven
   └─ Web Push: meldingen naar telefoon en laptop
 ```
 
@@ -45,8 +44,7 @@ robots       (origin, fetched_at, http_status, body)               -- robots.txt
 
 watches      (user_id, product_id, target_cents, alert_every_drop, created_at)
 push_subs    (id, user_id, endpoint, p256dh, auth, created_at)
-alerts_sent  (user_id, offer_id, kind, price_cents, sent_at)
-settings     (user_id, quiet_from, quiet_to)
+alerts       (user_id, product_id, kind, price_cents, was_cents, shop, created_at, done_at, outcome)  -- wachtrij en logboek
 ```
 
 - Bedragen in **centen, integer**. Nooit floats.
@@ -75,20 +73,13 @@ settings     (user_id, quiet_from, quiet_to)
 
 **Limieten van het gratis plan om te controleren voor je ontwerpt** (ze veranderen weleens; lees de
 actuele documentatie): CPU-tijd per aanroep, aantal subrequests per aanroep, aantal Cron Triggers, de
-D1-limieten en het dagbudget van Workers AI. Waarschijnlijk betekent dit: de cron verwerkt per keer
+D1-limieten. Waarschijnlijk betekent dit: de cron verwerkt per keer
 een batch aanbiedingen en houdt bij waar hij gebleven is.
 
-## Winkels zoeken bij toevoegen
+## Toevoegen
 
-Standaard zonder extra API-key:
-
-1. Link opgegeven: die pagina lezen, EAN en naam eruit halen.
-2. Per bekende winkel de eigen zoekpagina bevragen met naam of EAN, resultaten lezen.
-3. Workers AI beoordeelt twijfelgevallen ("is dit hetzelfde product?") en geeft een zekerheid.
-   EAN-gelijk = zeker. Anders standaard uit.
-
-Valt de vindkwaliteit tegen, dan beslist een council over Gemini met Google Search (gratis tier, wel
-een API-key van Mathijs). Pas dan komt er iets op zijn takenlijst.
+Link plakken of delen; de cron haalt binnen een minuut naam, EAN en prijs op (besluit 0009). Zelfde EAN wordt één item. Een
+tweede winkel met een andere EAN krijgt status `ander_product` en telt niet mee.
 
 ## Geschiedenis van andere sites
 
@@ -116,22 +107,13 @@ Uitnodigingslink + passkey, geen e-mail, geen wachtwoord. Zie `docs/besluiten/00
 
 ## Meldingen
 
-Web Push met VAPID. De agent genereert de sleutels zelf. Werkt in Chrome, Firefox, Edge en Safari, op
-iPhone alleen als de site op het beginscherm staat (iOS 16.4+). Het scherm "account en meldingen"
-legt dat in één zin uit.
+Web Push met VAPID, zonder library (`worker/src/push.js`). De check zet een melding klaar in `alerts`, een latere cron-minuut
+verstuurt hem (`worker/src/alerts.js`, besluit 0011). Het geheim `VAPID_JWK` nooit vernieuwen. Alleen adressen van Google,
+Mozilla, Apple en Microsoft worden geaccepteerd. Op een iPhone alleen vanaf het beginscherm.
 
-Telegram is een optie voor later, alleen als Mathijs erom vraagt: daarvoor moet hij zelf een bot
-aanmaken.
+## Oordeel
 
-## AI
-
-Workers AI, binnen hetzelfde Cloudflare-account, geen aparte key. Twee taken, verder niets:
-
-1. Productmatch bij toevoegen beoordelen.
-2. De zin bij een melding of oordeel schrijven, in de prijswacht-toon.
-
-Valt de AI weg (dagbudget op), dan werkt alles nog: matchen alleen op EAN, meldingen met een vaste
-template.
+Vaste regels in `worker/src/verdict.js`, berekend bij het lezen, per winkellink. Geen AI (besluit 0011).
 
 ## Kosten
 

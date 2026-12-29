@@ -4,6 +4,8 @@ const SHOPS = [
   ["coolblue.nl", "coolblue"],
   ["coolblue.be", "coolblue"],
   ["amazon.nl", "amazon"],
+  ["amazon.de", "amazon"],
+  ["amazon.com.be", "amazon"],
   ["mediamarkt.nl", "mediamarkt"],
   ["alternate.nl", "alternate"],
   ["megekko.nl", "megekko"],
@@ -15,6 +17,13 @@ export function shopFromUrl(url) {
     if (host === domain || host.endsWith("." + domain)) return name;
   }
   return host;
+}
+
+const LABELS = { bol: "bol", mediamarkt: "MediaMarkt" };
+
+// Zoals de winkel zichzelf schrijft; een onbekende winkel houdt zijn domeinnaam.
+export function shopLabel(shop) {
+  return LABELS[shop] ?? (shop.includes(".") ? shop : shop[0].toUpperCase() + shop.slice(1));
 }
 
 const TRACKING = /^(utm_.*|gclid|fbclid|msclkid|ref|ref_|referrer|cid|bltgh|bltg|promo|tag|linkCode|camp|creative|psc|th|smid|qid|sr|keywords|crid|sprefix|dib|dib_tag|pd_rd_.*|pf_rd_.*|content-id|spm)$/i;
@@ -49,4 +58,24 @@ export function normalizeProductUrl(input) {
     for (const key of [...url.searchParams.keys()]) if (TRACKING.test(key)) url.searchParams.delete(key);
   }
   return url.href;
+}
+
+// De deelknop van de Amazon-app geeft een korte link. Die eerst volgen, anders weten we niet welk product het is.
+const SHORT_HOSTS = ["amzn.eu", "amzn.to", "a.co"];
+
+export async function resolveProductUrl(input, fetchImpl = fetch) {
+  let url = normalizeProductUrl(input);
+  for (let hop = 0; url && SHORT_HOSTS.includes(new URL(url).hostname) && hop < 3; hop++) {
+    let next = null;
+    try {
+      const res = await fetchImpl(url, { redirect: "manual", signal: AbortSignal.timeout(8_000) });
+      await res.body?.cancel();
+      const location = res.headers.get("Location");
+      next = location ? new URL(location, url).href : null;
+    } catch {
+      // geen antwoord: hieronder null
+    }
+    url = next && normalizeProductUrl(next);
+  }
+  return url && !SHORT_HOSTS.includes(new URL(url).hostname) ? url : null;
 }

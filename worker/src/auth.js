@@ -31,7 +31,7 @@ export async function createSession(db, userId, device, now) {
 // Zoekt de gebruiker bij het Bearer-token. Wie de app gebruikt blijft ingelogd: eens per dag schuift de vervaldatum op.
 export async function requireUser(env, request, now) {
   const m = (request.headers.get("Authorization") ?? "").match(/^Bearer ([A-Za-z0-9_-]{20,100})$/);
-  if (!m) throw new HttpError(401, "niet ingelogd");
+  if (!m) throw new HttpError(401, "Niet ingelogd.");
   const hash = await sha256(m[1]);
   const row = await env.DB.prepare(
     `SELECT s.token_hash, s.last_seen_at, u.id, u.name, u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id
@@ -39,7 +39,7 @@ export async function requireUser(env, request, now) {
   )
     .bind(hash, now)
     .first();
-  if (!row) throw new HttpError(401, "niet ingelogd");
+  if (!row) throw new HttpError(401, "Niet ingelogd.");
   if (row.last_seen_at < addMinutes(now, -24 * 60)) {
     await env.DB.prepare(`UPDATE sessions SET last_seen_at = ?2, expires_at = ?3 WHERE token_hash = ?1`)
       .bind(hash, now, addMinutes(now, SESSION_DAYS * 24 * 60))
@@ -50,7 +50,7 @@ export async function requireUser(env, request, now) {
 
 export async function requireAdmin(env, request, now) {
   const user = await requireUser(env, request, now);
-  if (!user.isAdmin) throw new HttpError(403, "alleen voor beheer");
+  if (!user.isAdmin) throw new HttpError(403, "Alleen voor beheer.");
   return user;
 }
 
@@ -84,7 +84,7 @@ async function findOpenInvite(db, token, now) {
 
 export async function inviteInfo(env, body, now) {
   const invite = await findOpenInvite(env.DB, body.invite, now);
-  if (!invite) throw new HttpError(410, "deze link is al gebruikt of verlopen");
+  if (!invite) throw new HttpError(410, "Deze link is al gebruikt of verlopen.");
   return { name: invite.user_name ?? invite.name ?? "", existing: invite.user_id != null };
 }
 
@@ -96,7 +96,7 @@ async function signChallenge(env, payload, now) {
 
 async function openChallenge(env, token, purpose, now) {
   const payload = await verifySigned(env.AUTH_SECRET, token);
-  if (!payload || payload.p !== purpose || !(payload.exp > now)) throw new HttpError(400, "verlopen, probeer opnieuw");
+  if (!payload || payload.p !== purpose || !(payload.exp > now)) throw new HttpError(400, "Verlopen, probeer opnieuw.");
   return payload;
 }
 
@@ -106,17 +106,17 @@ async function spendChallenge(db, payload) {
     .prepare(`INSERT INTO used_challenges (challenge, expires_at) VALUES (?1, ?2) ON CONFLICT (challenge) DO NOTHING RETURNING challenge`)
     .bind(payload.c, payload.exp)
     .first();
-  if (!row) throw new HttpError(400, "verlopen, probeer opnieuw");
+  if (!row) throw new HttpError(400, "Verlopen, probeer opnieuw.");
 }
 
 // ---------- registreren ----------
 
 export async function registerOptions(env, body, now) {
   const invite = await findOpenInvite(env.DB, body.invite, now);
-  if (!invite) throw new HttpError(410, "deze link is al gebruikt of verlopen");
+  if (!invite) throw new HttpError(410, "Deze link is al gebruikt of verlopen.");
 
   const name = invite.user_id ? invite.user_name : cleanName(body.name ?? invite.name);
-  if (!name) throw new HttpError(400, "vul je naam in");
+  if (!name) throw new HttpError(400, "Vul je naam in.");
   const webauthnId = invite.webauthn_id ?? randomToken(16);
 
   const existing = invite.user_id
@@ -140,7 +140,7 @@ export async function registerOptions(env, body, now) {
 
 export async function registerVerify(env, body, now, device) {
   const payload = await openChallenge(env, body.challengeToken, "register", now);
-  if (typeof body.invite !== "string" || (await sha256(body.invite)) !== payload.inv) throw new HttpError(400, "uitnodiging klopt niet");
+  if (typeof body.invite !== "string" || (await sha256(body.invite)) !== payload.inv) throw new HttpError(400, "Uitnodiging klopt niet.");
 
   let verification;
   try {
@@ -153,13 +153,13 @@ export async function registerVerify(env, body, now, device) {
       supportedAlgorithmIDs: ALGORITHMS,
     });
   } catch {
-    throw new HttpError(400, "passkey niet geaccepteerd");
+    throw new HttpError(400, "Passkey niet geaccepteerd.");
   }
-  if (!verification.verified) throw new HttpError(400, "passkey niet geaccepteerd");
+  if (!verification.verified) throw new HttpError(400, "Passkey niet geaccepteerd.");
 
   await spendChallenge(env.DB, payload);
   const invite = await env.DB.prepare(`SELECT user_id, make_admin FROM invites WHERE token_hash = ?1`).bind(payload.inv).first();
-  if (!invite) throw new HttpError(410, "deze link is al gebruikt of verlopen");
+  if (!invite) throw new HttpError(410, "Deze link is al gebruikt of verlopen.");
   const wid = invite.user_id == null ? payload.wid : (await env.DB.prepare(`SELECT webauthn_id FROM users WHERE id = ?1`).bind(invite.user_id).first())?.webauthn_id;
 
   // Eén transactie: gebruiker, passkey, (voor de beheerder) wat hij volgt, en de uitnodiging op gebruikt.
@@ -185,7 +185,7 @@ export async function registerVerify(env, body, now, device) {
     ).bind(payload.inv, now, wid, invite.make_admin, invite.user_id),
     env.DB.prepare(`UPDATE invites SET used_at = ?2 WHERE token_hash = ?1 AND used_at IS NULL AND expires_at > ?2 RETURNING token_hash`).bind(payload.inv, now),
   ]);
-  if (!results[3].results.length) throw new HttpError(410, "deze link is al gebruikt of verlopen");
+  if (!results[3].results.length) throw new HttpError(410, "Deze link is al gebruikt of verlopen.");
   const userId = (await env.DB.prepare(`SELECT id FROM users WHERE webauthn_id = ?1`).bind(wid).first()).id;
 
   const token = await createSession(env.DB, userId, device, now);
@@ -202,11 +202,11 @@ export async function loginOptions(env, now) {
 export async function loginVerify(env, body, now, device) {
   const payload = await openChallenge(env, body.challengeToken, "login", now);
   const credentialId = body.response?.id;
-  if (typeof credentialId !== "string") throw new HttpError(400, "inloggen niet gelukt");
+  if (typeof credentialId !== "string") throw new HttpError(400, "Inloggen niet gelukt.");
   const passkey = await env.DB.prepare(`SELECT id, user_id, credential_id, public_key, sign_count, transports FROM passkeys WHERE credential_id = ?1`)
     .bind(credentialId)
     .first();
-  if (!passkey) throw new HttpError(401, "deze passkey kennen we niet");
+  if (!passkey) throw new HttpError(401, "Deze passkey kennen we niet.");
 
   let verification;
   try {
@@ -224,9 +224,9 @@ export async function loginVerify(env, body, now, device) {
       },
     });
   } catch {
-    throw new HttpError(401, "inloggen niet gelukt");
+    throw new HttpError(401, "Inloggen niet gelukt.");
   }
-  if (!verification.verified) throw new HttpError(401, "inloggen niet gelukt");
+  if (!verification.verified) throw new HttpError(401, "Inloggen niet gelukt.");
 
   await spendChallenge(env.DB, payload);
   await env.DB.prepare(`UPDATE passkeys SET sign_count = ?2, last_used_at = ?3 WHERE id = ?1`)
@@ -270,10 +270,11 @@ export async function listUsers(env) {
 
 // Intrekken: alle sessies en passkeys weg. Het account en wat iemand volgt blijven staan.
 export async function revokeUser(env, admin, userId) {
-  if (userId === admin.id) throw new HttpError(400, "jezelf intrekken kan niet");
+  if (userId === admin.id) throw new HttpError(400, "Jezelf intrekken kan niet.");
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?1`).bind(userId),
     env.DB.prepare(`DELETE FROM passkeys WHERE user_id = ?1`).bind(userId),
+    env.DB.prepare(`DELETE FROM push_subs WHERE user_id = ?1`).bind(userId),
     env.DB.prepare(`UPDATE invites SET used_at = coalesce(used_at, 'ingetrokken') WHERE user_id = ?1`).bind(userId),
   ]);
 }

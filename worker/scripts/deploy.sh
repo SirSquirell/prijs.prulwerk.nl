@@ -1,26 +1,27 @@
 #!/usr/bin/env bash
 # Eén commando voor de hele uitrol. Veilig om vaker te draaien.
-# Nodig: CLOUDFLARE_API_TOKEN in de omgeving (zie docs/mathijs-todo.md), of eerst `npx wrangler login`.
+# Nodig: toegang tot Cloudflare. In een cloudsessie zit het token in de network secrets van de environment en vult de
+# proxy het in; wrangler wil dan alleen een niet-lege CLOUDFLARE_API_TOKEN zien. Lokaal: `npx wrangler login`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 DB=prijswacht
 
-if grep -q 'VUL_IN_BIJ_EERSTE_DEPLOY' wrangler.toml; then
-  id=$(npx wrangler d1 list --json | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));const d=l.find(x=>x.name===process.argv[1]);if(d)console.log(d.uuid)' "$DB")
-  if [ -z "$id" ]; then
-    npx wrangler d1 create "$DB" --location weur >/dev/null
-    id=$(npx wrangler d1 list --json | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(l.find(x=>x.name===process.argv[1]).uuid)' "$DB")
-  fi
-  sed -i "s/VUL_IN_BIJ_EERSTE_DEPLOY/$id/" wrangler.toml
-  echo "database_id gezet: $id (commit wrangler.toml)"
-fi
+# Eerst een kopie: in deze database zit de prijsgeschiedenis, en die krijg je niet opnieuw.
+mkdir -p .backup
+npx wrangler d1 export "$DB" --remote --output ".backup/$(date -u +%Y%m%dT%H%M%SZ).sql"
+
+npx vitest run
+
+# Geheimen één keer zelf aanmaken. Bestaan ze al, dan nooit vernieuwen: met een nieuwe VAPID_JWK werkt geen enkel
+# meldingenabonnement meer.
+secrets=$(npx wrangler secret list --format json)
+has() { node -e 'process.exit(JSON.parse(process.argv[1]).some(s=>s.name===process.argv[2])?0:1)' "$secrets" "$1"; }
+has AUTH_SECRET || openssl rand -base64 48 | tr -d '\n' | npx wrangler secret put AUTH_SECRET
+has VAPID_JWK || node -e '
+  const { privateKey } = require("node:crypto").generateKeyPairSync("ec", { namedCurve: "P-256" });
+  process.stdout.write(JSON.stringify(privateKey.export({ format: "jwk" })));' | npx wrangler secret put VAPID_JWK
 
 npx wrangler d1 migrations apply "$DB" --remote
-
-count=$(npx wrangler d1 execute "$DB" --remote --json --command "SELECT count(*) AS n FROM products" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8"))[0].results[0].n)')
-if [ "$count" = "0" ]; then
-  npx wrangler d1 execute "$DB" --remote --file seed/fase1.sql
-fi
-
 npx wrangler deploy
+curl -fsS https://prijswacht.prijswacht-worker.workers.dev/ && echo

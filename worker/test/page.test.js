@@ -106,3 +106,29 @@ describe("naam uit de paginatitel", async () => {
     expect((await run(amazonCaptcha, "amazon")).name).toBeNull();
   });
 });
+
+describe("uitlezen, uit de audit van december", () => {
+  const amz = (stock) => amazon.replace("Op voorraad", stock);
+  it.each([
+    ["Op voorraad", true],
+    ["Nog maar 2 op voorraad", true],
+    ["Momenteel niet op voorraad", false],
+    ["Tijdelijk niet op voorraad", false],
+    ["Momenteel niet verkrijgbaar", false],
+    ["Verzonden binnen 1 tot 2 maanden", null],
+  ])("amazon: %s", async (text, expected) => {
+    expect((await run(amz(text), "amazon")).inStock).toBe(expected);
+  });
+
+  const ld = (offers, name = "x") => `<script type="application/ld+json">${JSON.stringify({ "@type": "Product", name, offers })}</script>`;
+  it("tweedehands aanbod telt niet", async () => {
+    const used = { "@type": "Offer", price: 100, itemCondition: "https://schema.org/UsedCondition" };
+    expect(await run(ld([used, { "@type": "Offer", price: 200, itemCondition: "https://schema.org/NewCondition" }]), "x")).toMatchObject({ priceCents: 20000 });
+    expect((await run(ld([used]), "x")).status).toBe("geen_prijs");
+  });
+
+  it("entiteiten in de naam, en een ongeldige laat de check niet klappen", async () => {
+    expect((await run(ld({ "@type": "Offer", price: 5 }, "Black &amp; Decker"), "x")).name).toBe("Black & Decker");
+    expect((await run("<title>a &#99999999; b</title>", "x")).status).toBe("geen_prijs");
+  });
+});

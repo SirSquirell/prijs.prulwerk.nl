@@ -1,0 +1,24 @@
+# Alleen testen. De site komt rechtstreeks van main via GitHub Pages, de Worker via worker/scripts/deploy.sh.
+name: test
+on:
+  push:
+  schedule:
+    - cron: "17 5 1 * *" # maandelijks: een test met een vaste datum viel in december stil om
+permissions:
+  contents: read
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+      - run: npx vitest run
+      - run: npm audit --omit=dev

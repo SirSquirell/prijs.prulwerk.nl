@@ -217,3 +217,50 @@ describe("GET /", () => {
     expect((await worker.fetch(new Request("https://x/iets"), env)).status).toBe(404);
   });
 });
+
+describe("afbouwen en twijfel", () => {
+  const LD = (p) => ({ body: `<script type="application/ld+json">{"@type":"Product","name":"x","offers":{"@type":"Offer","price":${p}}}</script>` });
+  const at = (uur, dag = 8) => `2026-10-${String(dag).padStart(2, "0")}T${String(uur).padStart(2, "0")}:00:00Z`;
+  const solo = () => env.DB.prepare("UPDATE offers SET active = 0 WHERE id = 2").run();
+  const cb = () => env.DB.prepare("SELECT fail_count, last_checked_at FROM offers WHERE id = 1").first();
+
+  it("na 8 weigeringen nog één keer per dag, na een geslaagde check weer elke 3 uur", async () => {
+    await solo();
+    const nee = fakeFetch({ "https://www.coolblue.nl/robots.txt": { body: "" }, [CB]: { status: 403, body: "" } });
+    for (let i = 0; i < 8; i++) await runChecks(env, at(i * 3), nee);
+    expect((await cb()).fail_count).toBe(8);
+    expect(await runChecks(env, at(3, 9), nee)).toHaveLength(0);
+    const ja = fakeFetch({ "https://www.coolblue.nl/robots.txt": { body: "" }, [CB]: LD(300) });
+    expect(await runChecks(env, at(21, 9), ja)).toHaveLength(1);
+    expect((await cb()).fail_count).toBe(0);
+    expect(await runChecks(env, at(0, 10), ja)).toHaveLength(1);
+  });
+
+  it("een storing telt niet als weigering", async () => {
+    await solo();
+    await runChecks(env, NOW, fakeFetch({ "https://www.coolblue.nl/robots.txt": { body: "" }, [CB]: new Error("timeout") }));
+    expect((await cb()).fail_count).toBe(0);
+  });
+
+  it("meer dan de helft eraf: pas geloofd na een tweede check, een kwartier later", async () => {
+    await solo();
+    const met = (p) => fakeFetch({ "https://www.coolblue.nl/robots.txt": { body: "" }, [CB]: LD(p) });
+    await runChecks(env, "2026-10-08T06:00:00Z", met(300));
+    await runChecks(env, "2026-10-08T09:00:00Z", met(29));
+    expect((await points())[1]).toMatchObject({ status: "bevestigen", price_cents: null });
+    expect(await runChecks(env, "2026-10-08T09:10:00Z", met(29))).toHaveLength(0);
+    await runChecks(env, "2026-10-08T09:15:00Z", met(29));
+    expect((await points())[2]).toMatchObject({ status: "ok", price_cents: 2900 });
+    const d = await env.DB.prepare("SELECT min_cents FROM price_daily").first();
+    expect(d.min_cents).toBe(2900);
+  });
+
+  it("was het een leesfout, dan verdwijnt hij spoorloos uit de dagprijzen", async () => {
+    await solo();
+    const met = (p) => fakeFetch({ "https://www.coolblue.nl/robots.txt": { body: "" }, [CB]: LD(p) });
+    await runChecks(env, "2026-10-08T06:00:00Z", met(300));
+    await runChecks(env, "2026-10-08T09:00:00Z", met(3));
+    await runChecks(env, "2026-10-08T09:15:00Z", met(299));
+    expect((await env.DB.prepare("SELECT min_cents, max_cents FROM price_daily").first())).toEqual({ min_cents: 29900, max_cents: 30000 });
+  });
+});

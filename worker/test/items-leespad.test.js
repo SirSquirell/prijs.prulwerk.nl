@@ -107,3 +107,20 @@ describe("items", () => {
     expect((await listItems(env, U1, NOW)).last_ok).toBeNull();
   });
 });
+
+describe("oordeel in lijst en item", () => {
+  it("rekent op de geschiedenis van de goedkoopste winkel", async () => {
+    const { shiftDay } = await import("../src/stats.js");
+    for (let i = 1; i <= 30; i++) {
+      await daily(1, shiftDay("2026-10-09", -i), 34900);
+      if (i < 5) await daily(2, shiftDay("2026-10-09", -i), 30000);
+    }
+    await point(1, "2026-10-09T09:00:00Z", "ok", 27900, 1);
+    await point(2, "2026-10-09T09:00:00Z", "ok", 28900, 1);
+    expect((await itemDetail(env, U1, 1, NOW)).verdict).toEqual({ kind: "echte_deal", days: 30, low: 34900, median: 34900 });
+    expect((await listItems(env, U1, NOW)).items.find((i) => i.id === 1).verdict).toBe("echte_deal");
+    // wordt de andere winkel goedkoper, dan telt zijn korte geschiedenis
+    await point(2, "2026-10-09T09:30:00Z", "ok", 26900, 1);
+    expect((await itemDetail(env, U1, 1, NOW)).verdict).toEqual({ kind: "te_vroeg", days: 4, needed: 21 });
+  });
+});

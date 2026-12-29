@@ -30,10 +30,9 @@ zelf en zet je zelf met `wrangler secret put`. Wat wél onvermijdelijk is staat 
 `docs/mathijs-todo.md`, en die lijst houd je zo kort mogelijk. Voeg er alleen iets aan toe na een
 council die concludeert dat het echt niet anders kan.
 
-**3. Black Friday is vrijdag 27 november 2026. Prijzen verzamelen gaat voor alles.** Het oordeel
-"echte deal of nep" is zo goed als de geschiedenis eronder. Fase 1 (prijzen ophalen en opslaan) moet
-zo snel mogelijk live, ook als er nog geen mooie UI is. Een lelijke lijst met echte data is meer waard
-dan een mooie lijst zonder.
+**3. Prijzen verzamelen gaat voor alles.** Het oordeel "echte deal of nep" is zo goed als de geschiedenis eronder, en die
+haal je nooit meer in. Komt er geen prijs binnen, dan is dat het eerste wat je oplost. De volgende Black Friday is vrijdag
+26 november 2027. Wat daarna komt staat in `docs/roadmap.md`.
 
 ## Wanneer wél vragen
 
@@ -68,12 +67,14 @@ normaal.
 
 ## Huisstijl
 
-Prulwerk-familie: donker als basis, dikke koppen, één accent. Voor dit project is het accent
-**blauw** (Mathijs' lievelingskleur). Alle tokens staan in `docs/design/tokens.css`. Zet nergens
-anders een hexwaarde neer.
+Sinds december 2026 "Grogg vertelt": licht, groen, weinig tekst. De skill `prulwerk-huisstijl` is de bron. Alle tokens staan
+in `docs/design/tokens.css`. Zet nergens anders een hexwaarde neer. Alleen een lichte modus.
 
-Toon in de UI: Nederlands, kleine letters, droog. Zegt wat het doet, belooft niets. Geen emoji,
-geen uitroeptekens, geen marketing.
+Grogg staat hooguit één keer per scherm en zegt wat er toe doet: het oordeel, het nieuws of de vraag. De dalende lijn in het
+icoon is van prijswacht zelf en blijft.
+
+Toon in de UI: Nederlands, gewone zinnen, kort en droog. Zegt wat het doet, belooft niets. Geen emoji, geen uitroeptekens,
+geen marketing, geen uitleg onder iets dat voor zichzelf spreekt.
 
 ## Werkwijze
 

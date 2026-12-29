@@ -4,7 +4,7 @@ import { s } from "./dom.js";
 
 const W = 316;
 const H = 150;
-const PAD_Y = 14;
+const PAD_Y = 22; // ruimte voor de bedragen boven en onder
 const PAD_X = 6; // ruimte voor de stip aan het eind
 
 export function priceChart(series, { today } = {}) {
@@ -26,14 +26,19 @@ export function priceChart(series, { today } = {}) {
   const last = pts[pts.length - 1];
   const label = `prijsverloop: laagst ${euro(min)}, hoogst ${euro(max)}, nu ${euro(last.low)}`;
 
+  // Hoogste en laagste prijs staan bij hun lijn; bij een vlakke reeks is er maar één.
+  const rule = (v, dy) => [
+    s("line", { class: "hulp", x1: 0, x2: W, y1: y(v), y2: y(v) }),
+    s("text", { x: 0, y: y(v) + dy }, euro(v)),
+  ];
   return s(
     "svg",
-    { class: "chart", viewBox: `0 0 ${W} ${H + 16}`, role: "img", "aria-label": label },
-    s("line", { class: "grid", x1: 0, x2: W, y1: y(min), y2: y(min) }),
-    s("line", { class: "grid", x1: 0, x2: W, y1: y(max), y2: y(max) }),
-    s("polyline", { class: "line", points: line }),
-    s("circle", { class: "dot", cx: x(last.day), cy: y(last.low), r: 5 }),
-    s("text", { x: 0, y: H + 12 }, dayLabel(pts[0].day)),
-    s("text", { x: W, y: H + 12, "text-anchor": "end" }, "nu"),
+    { class: "grafiek", viewBox: `0 0 ${W} ${H + 18}`, role: "img", "aria-label": label },
+    max === min ? null : rule(max, -6),
+    rule(min, 16),
+    s("polyline", { class: "lijn", points: line }),
+    s("circle", { class: "stip", cx: x(last.day), cy: y(last.low), r: 5 }),
+    s("text", { x: 0, y: H + 14 }, dayLabel(pts[0].day)),
+    s("text", { x: W, y: H + 14, "text-anchor": "end" }, dayLabel(last.day)),
   );
 }

@@ -1,53 +1,14 @@
 # Design
 
-Zes telefoonschermen, 390 × 844, in `schermen/`. Ze komen uit een designcanvas
-(https://claude.ai/artifact/WogmLLTJpzGdwJq75xuxfU, privé, alleen voor Mathijs zichtbaar). De
-`.dc.html`-bestanden draaien buiten dat canvas niet los. Lees ze als markup: indeling, teksten, maten
-en stijlen staan er letterlijk in.
+De app volgt de huisstijl van prulwerk.nl ("Grogg vertelt", december 2026). Bron: de skill `prulwerk-huisstijl`. Hier staat
+alleen wat voor prijswacht geldt.
 
-| Bestand | Scherm |
-|---|---|
-| `Main.dc.html` | inloggen (wordt uitnodiging + passkey, zie besluit 0003) |
-| `Overzicht.dc.html` | je lijst, met black friday-aftelling |
-| `Toevoegen.dc.html` | item toevoegen, winkels aanvinken |
-| `Item.dc.html` | item detail: grafiek 90 dagen, prijs per winkel, doelprijs |
-| `Deal.dc.html` | black friday-oordeel: echte deal, nep-korting, meh |
-| `Meldingen.dc.html` | account, kanalen, wanneer melden, apparaten |
+- **Tokens:** `tokens.css`, geplakt in `styles.css`. Tekst haalt 4,5:1 op wit en op de grond, de rand van velden 3:1.
+- **Lettertype:** Plus Jakarta Sans, zelf gehost in `/fonts`. Er zitten geen pijltjes in; gebruik de iconen uit `dom.js`.
+- **Grogg:** één keer per scherm. Lijst: het nieuws. Item: het oordeel. Toevoegen: de vraag.
+- **Oordelen** verschillen niet alleen in kleur: elk heeft een eigen icoon en woord. Rood (`--let-op`) is alleen voor
+  nep-korting, prijsstijging, een winkel die weigert, fouten en stoppen.
+- **Icoon:** de dalende lijn `112,160 → 208,232 → 272,200 → 400,352` in wit op een groene kaart, 512-grid, radius 104.
+- Tikdoelen minstens 44 px. Controleer elk scherm op 320, 390 en 1280 px.
 
-De prijzen in de schermen zijn voorbeelden.
-
-## Stijl
-
-- Tokens: `tokens.css`. Donker is de standaard, licht volgt het systeem. De schermen zijn alleen in
-  donker getekend.
-- Accent: blauw `#5B9DFF`. Geen tweede accent. `--warn` is alleen voor nep-korting, prijsstijging en
-  destructieve acties.
-- Koppen: Archivo 900, letter-spacing `-0.035em`, regelhoogte 0.92–0.96. Lopende tekst: Instrument
-  Sans 400 (600 voor nadruk). Labels en data: JetBrains Mono. Via Google Fonts.
-- Oordelen verschillen niet alleen in kleur: elk heeft een eigen icoon en woord (vinkje + "echte
-  deal", kruis + "nep-korting", streep + "meh").
-- Tikdoelen minimaal 44 px. Echte `<button>`, `<a>`, `<input>` met `<label>`.
-
-## Icoon
-
-Prulwerk-kaart (512 grid, radius 96, kaart `#101010`) met een dalende lijn: punten
-`112,160 → 208,232 → 272,200` in `--text`, het laatste stuk `272,200 → 400,352` in blauw, lijndikte
-44, ronde uiteinden. Lever `favicon.svg`, `favicon-light.svg` (kaart `#EFEFEF`, lijn `#12120F`),
-`favicon-32.png` en `apple-touch-icon.png` (180 px, vol vlak) in de repo-root.
-
-Head-blok:
-
-```html
-<meta name="theme-color" content="#050505" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#F4F4F1" media="(prefers-color-scheme: light)">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="/favicon-light.svg" type="image/svg+xml" media="(prefers-color-scheme: light)">
-<link rel="icon" href="/favicon-32.png" sizes="32x32">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="manifest" href="/manifest.webmanifest">
-```
-
-## Wordmark
-
-Linksboven "prijswacht" in Archivo 900. Klein rechtsboven `prulwerk.nl`, gelinkt naar
-`https://prulwerk.nl/`: "prulwerk" in `--text`, ".nl" in `--prulwerk-lime`.
+`schermen/` is het ontwerp van oktober 2026 in de oude donkere stijl. Bruikbaar voor de indeling, niet voor kleur of tekst.

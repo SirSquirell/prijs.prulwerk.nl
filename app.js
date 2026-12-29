@@ -1,13 +1,14 @@
-// prijswacht: een paar schermen, een hash-router, geen framework.
+// Prijswacht: een paar schermen, een hash-router, geen framework.
 import { api, ApiError, getToken, setToken } from "./api.js";
 import { priceChart } from "./chart.js";
-import { h, icon, ICONS } from "./dom.js";
-import { blackFriday, deltaText, euro, offerMeta, when } from "./format.js";
+import { h, icon, ICONS, s } from "./dom.js";
+import { blackFriday, dayLabel, euro, offerMeta, parseEuro, plural, shopName, startCase, when } from "./format.js";
+import * as meldingen from "./meldingen.js";
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from "./vendor/simplewebauthn-browser-14.0.0.js";
 
 // Pages kan geen frame-ancestors sturen; daarom hier. Een geframede app doet niets.
 if (window.top !== window.self) {
-  document.body.replaceChildren(h("p", { class: "pad" }, "prijswacht werkt niet in een frame. open prijs.prulwerk.nl zelf."));
+  document.body.replaceChildren(h("p", { class: "pad" }, "Prijswacht werkt niet in een frame. Open prijs.prulwerk.nl zelf."));
   throw new Error("geframed");
 }
 
@@ -51,6 +52,8 @@ function readShareFromQuery() {
   history.replaceState(null, "", "/#/toevoegen");
 }
 readShareFromQuery();
+// Wie eerst nog moest inloggen, komt daarna alsnog bij zijn gedeelde link uit.
+const home = () => (sharedLink ? "#/toevoegen" : "#/");
 function currentInvite() {
   if (pendingInvite) return pendingInvite;
   try {
@@ -71,29 +74,24 @@ function clearInvite() {
 // Elke render krijgt een nummer. Komt een oud antwoord te laat binnen (traag 4g, snel terugtikken), dan
 // tekent hij niet over het scherm dat er inmiddels staat.
 let renderId = 0;
+let shownRoute = null;
+const currentRoute = () => location.hash.replace(/^#/, "") || "/";
 
 async function render() {
   const id = ++renderId;
-  const show = (node) => {
-    if (id === renderId) paint(node);
-  };
   readInviteFromHash();
-  const route = location.hash.replace(/^#/, "") || "/";
+  const route = currentRoute();
+  const show = (node) => {
+    if (id === renderId) paint(node, route);
+  };
 
   if (route === "/uitnodiging" && currentInvite()) return show(await inviteScreen(currentInvite()));
   if (route === "/klaar") return show(doneScreen());
 
-  if (!getToken()) return show(loginScreen());
-  if (!me) {
-    try {
-      me = await api("/api/ik");
-    } catch (err) {
-      if (err.status === 401) return show(loginScreen());
-      return show(errorScreen(err));
-    }
-  }
-
+  const login = () => id === renderId && paint(loginScreen(), "inloggen");
+  if (!getToken()) return login();
   try {
+    me ??= await api("/api/ik");
     const item = route.match(/^\/item\/(\d+)$/);
     if (item) return show(await itemScreen(Number(item[1])));
     if (route === "/account") return show(await accountScreen());
@@ -102,14 +100,19 @@ async function render() {
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       me = null;
-      return show(loginScreen());
+      return login();
     }
     return show(errorScreen(err));
   }
 }
 
-function paint(node) {
+function paint(node, route) {
+  const fresh = route !== shownRoute;
+  shownRoute = route;
+  // Zelfde scherm, verse gegevens: niet naar boven springen en niet opnieuw bewegen.
+  app.classList.toggle("nieuw", fresh);
   app.replaceChildren(node);
+  if (!fresh) return;
   window.scrollTo(0, 0);
   const heading = app.querySelector("h1");
   if (heading) {
@@ -118,156 +121,178 @@ function paint(node) {
   }
 }
 
-addEventListener("hashchange", render);
-render();
+// Terug in de app na een tijd: dan zijn de prijzen van toen niet meer die van nu.
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > 10 * 60_000 && !typing() && getToken()) render();
+});
 
-if ("serviceWorker" in navigator && location.protocol === "https:") {
+if ("serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    if (typeof e.data?.open !== "string" || !e.data.open.startsWith("#/")) return;
+    if (location.hash === e.data.open) render();
+    else location.hash = e.data.open;
+  });
+}
+
+// Staat iemand iets in te vullen, dan het scherm niet onder zijn handen vernieuwen.
+function typing() {
+  return [...app.querySelectorAll('input[type="text"], input[type="url"]')].some((i) => i === document.activeElement || i.value !== i.defaultValue);
 }
 
 // ---------- onderdelen ----------
 
-function brand() {
+function top() {
+  return h(
+    "header",
+    { class: "top" },
+    h("img", { src: "/favicon.svg", alt: "", width: 32, height: 32 }),
+    h("span", { class: "naam" }, "Prijswacht"),
+    h("a", { class: "merk", href: "https://prulwerk.nl/" }, "prulwerk", h("span", {}, ".nl")),
+  );
+}
+
+// Grogg zegt wat er toe doet. Hooguit één keer per scherm.
+function grogg(...children) {
   return h(
     "div",
-    { class: "brand" },
-    h("img", { src: "/favicon.svg", alt: "", width: 36, height: 36 }),
-    h("span", { class: "name" }, "prijswacht"),
-    h("a", { class: "wordmark", href: "https://prulwerk.nl/" }, "prulwerk", h("span", {}, ".nl")),
+    { class: "grogg" },
+    h("img", { src: "/grogg.webp", alt: "", width: 343, height: 264 }),
+    h(
+      "div",
+      { class: "ballon" },
+      children,
+      s(
+        "svg",
+        { class: "punt", width: 16, height: 22, viewBox: "0 0 16 22", "aria-hidden": "true" },
+        s("path", { d: "M14.5 1.5 L1.5 11 L14.5 20.5" }),
+        s("rect", { x: 14.2, y: 2.6, width: 2.2, height: 17.8 }),
+      ),
+    ),
   );
 }
 
 function tabs(active) {
-  const tab = (href, label, paths, key) =>
-    h("a", { href, "aria-current": active === key ? "page" : null }, icon(paths), label);
-  return h(
-    "nav",
-    { class: "tabs", "aria-label": "hoofdmenu" },
-    tab("#/", "lijst", ICONS.list, "lijst"),
-    tab("#/toevoegen", "toevoegen", ICONS.plus, "toevoegen"),
-    tab("#/account", "account", ICONS.user, "account"),
-  );
+  const tab = (href, label, paths) => h("a", { href, "aria-current": active === label ? "page" : null }, icon(paths, 24), startCase(label));
+  return h("nav", { class: "tabs", "aria-label": "Hoofdmenu" }, tab("#/", "lijst", ICONS.lijst), tab("#/toevoegen", "toevoegen", ICONS.plus), tab("#/account", "account", ICONS.persoon));
 }
 
-function busy(button, text) {
-  const old = [...button.childNodes];
-  button.disabled = true;
-  button.replaceChildren(text);
-  return () => {
-    button.disabled = false;
-    button.replaceChildren(...old);
-  };
+const page = (active, ...children) => h("div", { class: "los" }, h("section", { class: "scherm" }, children), tabs(active));
+
+function button(label, onclick, { kind = "", paths } = {}) {
+  return h("button", { class: `knop ${kind}`, type: "button", onclick }, paths ? icon(paths, 20) : null, label);
 }
 
 function errorLine() {
-  return h("p", { class: "error", role: "alert" });
+  return h("p", { class: "fout", role: "alert" });
 }
 
-// NotAllowedError betekent: afgebroken, verlopen, of de browser weigert (bijv. bij een certificaatwaarschuwing).
-function notAllowedText(what) {
-  return `${what} is afgebroken of geweigerd. tik nog een keer op de knop. blijft dit gebeuren, open de link dan in safari of chrome zonder waarschuwing in de adresbalk.`;
+// Knop op "even wachten", fout in beeld als het misgaat.
+async function run(btn, err, work, explain = (e) => e.message) {
+  err.textContent = "";
+  const old = [...btn.childNodes];
+  btn.disabled = true;
+  btn.replaceChildren("Even wachten…");
+  try {
+    return await work();
+  } catch (e) {
+    err.textContent = explain(e);
+    err.scrollIntoView({ block: "nearest" });
+  } finally {
+    btn.disabled = false;
+    btn.replaceChildren(...old);
+  }
+}
+
+async function copyText(btn, text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    btn.textContent = "Gekopieerd";
+  } catch {
+    btn.replaceWith(h("p", { class: "kopie" }, text));
+  }
 }
 
 function errorScreen(err) {
-  return h(
-    "section",
-    { class: "screen" },
-    brand(),
-    h("h1", { class: "title" }, "dat ging mis."),
-    h("p", { class: "muted" }, err.message ?? "er ging iets mis"),
-    h("button", { class: "btn quiet", type: "button", onclick: render }, "nog een keer"),
-  );
+  return h("section", { class: "scherm" }, top(), grogg(h("h1", {}, "Dat ging mis."), h("p", {}, err.message || "Er ging iets mis.")), button("Nog een keer", render));
 }
 
+// Inloggen kan hier niet: geen https, of een browser binnen een app als WhatsApp.
 function inAppWarning() {
   if (!window.isSecureContext) {
-    return h(
-      "div",
-      { class: "card" },
-      h("span", { class: "label" }, "beveiligde verbinding nodig"),
-      h("h2", { class: "title" }, "open deze pagina via https."),
-      h("p", { class: "muted" }, "passkeys werken alleen via een beveiligde verbinding. werkt https nog niet, probeer het over een uur nog eens."),
-    );
+    return h("div", { class: "vlak" }, h("h2", {}, "Open deze pagina via https"), h("p", { class: "zacht" }, "Inloggen werkt alleen over een beveiligde verbinding."));
   }
-  const copy = h("button", { class: "btn", type: "button" }, "link kopiëren");
-  copy.addEventListener("click", async () => {
+  const browser = isIos ? "Safari" : "Chrome";
+  const copy = button("Link kopiëren", () => {
     // De link opnieuw opbouwen; het token staat niet meer in de adresbalk.
     const invite = currentInvite();
-    const link = invite ? `${location.origin}/#uitnodiging=${invite}` : location.origin;
-    try {
-      await navigator.clipboard.writeText(link);
-      copy.textContent = "gekopieerd";
-    } catch {
-      copy.replaceWith(h("p", { class: "copy" }, link));
-    }
-  });
+    copyText(copy, invite ? `${location.origin}/#uitnodiging=${invite}` : location.origin);
+  }, { kind: "primair" });
   return h(
     "div",
-    { class: "card" },
-    h("span", { class: "label" }, "andere browser nodig"),
-    h("h2", { class: "title" }, isIos ? "open deze link in safari." : "open deze link in chrome."),
-    h("p", { class: "muted" }, `in deze app werkt inloggen niet. tik op ··· of het deelicoon en kies 'open in ${isIos ? "safari" : "browser"}', of kopieer de link.`),
+    { class: "vlak" },
+    h("h2", {}, `Open deze link in ${browser}`),
+    h("p", { class: "zacht" }, `Vanuit deze app lukt inloggen niet. Kies in het menu 'Open in ${isIos ? "Safari" : "browser"}', of kopieer de link.`),
     copy,
   );
 }
 
+const canLogin = () => !inAppBrowser && browserSupportsWebAuthn();
+
 // ---------- inloggen ----------
 
 // Safari staat een passkey-vraag alleen toe direct na een tik. Daarom halen we de opties van tevoren op,
-// zodat de tik meteen startAuthentication/startRegistration aanroept zonder netwerk ertussen.
-function prefetch(load) {
-  let current = null;
-  const refresh = () => {
-    current = { at: Date.now(), promise: load().catch(() => null) };
-    return current;
-  };
+// zodat de tik meteen de passkey vraagt zonder netwerk ertussen. Ze zijn 5 minuten geldig, dus elke 4 verversen
+// zolang de knop in beeld is.
+function prefetch(load, anchor) {
+  let current;
+  const refresh = () => (current = load().catch(() => null));
   refresh();
+  const timer = setInterval(() => (anchor.isConnected ? refresh() : clearInterval(timer)), 4 * 60_000);
   return {
     async take() {
-      const fresh = current && Date.now() - current.at < 4 * 60_000 ? current : refresh();
-      const value = await fresh.promise;
+      const value = await current;
       refresh(); // een challenge werkt één keer; meteen de volgende klaarzetten
       return value ?? (await load());
     },
-    refresh,
+    stop: () => clearInterval(timer),
   };
+}
+
+function passkeyError(e, what) {
+  if (e?.name === "NotAllowedError") return `${what} is afgebroken. Tik nog een keer op de knop.`;
+  if (e?.name === "InvalidStateError") return "Dit apparaat heeft al een passkey voor dit account. Log gewoon in.";
+  return e instanceof ApiError ? e.message : "Dat lukte niet. Probeer het nog een keer, of vraag Mathijs om een nieuwe link.";
 }
 
 function loginScreen() {
   const err = errorLine();
-  const btn = h("button", { class: "btn", type: "button" }, icon(ICONS.key, 20), "inloggen met passkey");
-  const prepared = prefetch(() => api("/api/inloggen/opties", { body: {} }));
-  btn.addEventListener("click", async () => {
-    err.textContent = "";
-    const done = busy(btn, "even wachten…");
-    try {
+  const btn = button("Inloggen met passkey", () =>
+    run(btn, err, async () => {
       const { options, challengeToken } = await prepared.take();
       const response = await startAuthentication({ optionsJSON: options });
       const res = await api("/api/inloggen", { body: { challengeToken, response } });
-      setToken(res.token);
-      me = res.user;
-      location.hash = "#/";
-      render();
-    } catch (e) {
-      done();
-      err.textContent =
-        e?.name === "NotAllowedError" ? notAllowedText("inloggen") : e instanceof ApiError ? e.message : "inloggen is niet gelukt. probeer het nog een keer, of vraag mathijs om een nieuwe link.";
-    }
-  });
+      signedIn(res, home());
+    }, (e) => passkeyError(e, "Inloggen")), { kind: "primair", paths: ICONS.sleutel });
+  const prepared = canLogin() ? prefetch(() => api("/api/inloggen/opties", { body: {} }), btn) : null;
 
   return h(
     "section",
-    { class: "screen" },
-    brand(),
-    h(
-      "div",
-      { class: "stack", style: { marginTop: "40px", gap: "14px" } },
-      h("h1", { class: "hero" }, "zeg wat je wilt hebben. wij letten op de prijs."),
-      h("p", { class: "muted" }, "we volgen het bij nederlandse winkels en melden het als het zakt. rond black friday zeggen we ook of de korting echt is."),
-    ),
-    inAppBrowser || !browserSupportsWebAuthn() ? inAppWarning() : h("div", { class: "stack" }, btn, err),
-    h("p", { class: "label push-down small" }, "geen wachtwoord. op je beginscherm blijf je 30 dagen ingelogd. alleen op uitnodiging."),
+    { class: "scherm" },
+    top(),
+    grogg(h("h1", {}, "Zeg wat je wilt hebben. Ik let op de prijs.")),
+    prepared ? h("div", { class: "stapel" }, btn, err) : inAppWarning(),
+    h("p", { class: "zacht klein onderaan" }, "Alleen op uitnodiging."),
   );
+}
+
+function signedIn(res, to) {
+  setToken(res.token);
+  me = res.user;
+  if (location.hash === to) render();
+  else location.hash = to;
 }
 
 // ---------- uitnodiging ----------
@@ -277,184 +302,179 @@ async function inviteScreen(invite) {
   try {
     info = await api("/api/uitnodiging", { body: { invite } });
   } catch (e) {
+    if (e.status !== 410) return errorScreen(e); // geen bereik: de uitnodiging zelf is nog goed
     clearInvite();
-    return h(
-      "section",
-      { class: "screen" },
-      brand(),
-      h("h1", { class: "title" }, "deze link werkt niet meer."),
-      h("p", { class: "muted" }, e.status === 410 ? "hij is al gebruikt of verlopen. vraag mathijs om een nieuwe." : e.message),
-      h("a", { class: "btn quiet", href: "#/" }, "naar inloggen"),
-    );
+    return h("section", { class: "scherm" }, top(), grogg(h("h1", {}, "Deze link werkt niet meer."), h("p", {}, "Hij is al gebruikt of verlopen. Vraag Mathijs om een nieuwe.")), h("a", { class: "knop", href: "#/" }, "Naar inloggen"));
   }
 
   const err = errorLine();
-  const nameInput = h("input", { id: "naam", type: "text", autocomplete: "given-name", maxlength: 40, value: info.name ?? "", required: true });
-  const btn = h("button", { class: "btn", type: "button" }, icon(ICONS.key, 20), "maak passkey");
-  // De opties hangen af van de naam (die komt in je wachtwoordbeheer), dus opnieuw ophalen als die verandert.
-  let preparedFor = nameInput.value.trim();
-  let prepared = prefetch(() => api("/api/registreren/opties", { body: { invite, name: preparedFor } }));
-  let typing;
-  nameInput.addEventListener("input", () => {
-    clearTimeout(typing);
-    typing = setTimeout(() => {
-      const name = nameInput.value.trim();
-      if (name && name !== preparedFor) {
-        preparedFor = name;
-        prepared = prefetch(() => api("/api/registreren/opties", { body: { invite, name } }));
-      }
-    }, 400);
-  });
-  btn.addEventListener("click", async () => {
-    err.textContent = "";
-    const name = nameInput.value.trim();
+  const input = h("input", { id: "naam", type: "text", autocomplete: "given-name", maxlength: 40, value: info.name ?? "" });
+  const btn = button("Maak passkey", () => {
+    const name = input.value.trim();
     if (!info.existing && !name) {
-      err.textContent = "vul je naam in.";
-      nameInput.focus();
+      err.textContent = "Vul je naam in.";
+      input.focus();
       return;
     }
-    const done = busy(btn, "even wachten…");
-    try {
-      if (name !== preparedFor && !info.existing) {
-        preparedFor = name;
-        prepared = prefetch(() => api("/api/registreren/opties", { body: { invite, name } }));
-      }
+    run(btn, err, async () => {
+      prepare();
       const { options, challengeToken } = await prepared.take();
       const response = await startRegistration({ optionsJSON: options });
       const res = await api("/api/registreren", { body: { invite, challengeToken, response } });
       clearInvite();
-      setToken(res.token);
-      me = res.user;
-      location.hash = "#/klaar";
-    } catch (e) {
-      done();
-      err.textContent =
-        e?.name === "NotAllowedError"
-          ? notAllowedText("een passkey maken")
-          : e?.name === "InvalidStateError"
-            ? "dit apparaat heeft al een passkey voor dit account. log gewoon in."
-            : e instanceof ApiError
-              ? e.message
-              : "dat lukte niet. probeer het nog een keer, of vraag mathijs om een nieuwe link.";
-    }
-  });
+      signedIn(res, "#/klaar");
+    }, (e) => passkeyError(e, "Een passkey maken"));
+  }, { kind: "primair", paths: ICONS.sleutel });
 
-  const greeting = info.existing ? `nieuwe passkey voor ${info.name}.` : info.name ? `hoi ${info.name.toLowerCase()}.` : "je bent uitgenodigd.";
+  // De naam komt in je wachtwoordbeheer te staan, dus bij een andere naam horen andere opties.
+  let prepared = null;
+  let preparedFor = null;
+  const prepare = () => {
+    const name = input.value.trim();
+    if (name === preparedFor || (!name && !info.existing)) return;
+    preparedFor = name;
+    prepared?.stop();
+    prepared = prefetch(() => api("/api/registreren/opties", { body: { invite, name } }), btn);
+  };
+  let timer;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(prepare, 400);
+  });
+  if (canLogin()) prepare();
+
   return h(
     "section",
-    { class: "screen" },
-    brand(),
-    h(
-      "div",
-      { class: "stack", style: { marginTop: "40px", gap: "14px" } },
-      h("h1", { class: "hero" }, greeting),
-      h("p", { class: "muted" }, "je bent uitgenodigd voor prijswacht. maak een passkey, dan log je voortaan in met face id of je vingerafdruk."),
+    { class: "scherm" },
+    top(),
+    grogg(
+      h("h1", {}, info.existing ? `Nieuwe passkey voor ${info.name}.` : info.name ? `Hoi ${info.name}.` : "Je bent uitgenodigd."),
+      h("p", {}, "Met een passkey log je in met je gezicht of vingerafdruk. Geen wachtwoord."),
     ),
-    inAppBrowser || !browserSupportsWebAuthn()
-      ? inAppWarning()
-      : h(
-          "div",
-          { class: "stack" },
-          info.existing ? null : h("div", { class: "field" }, h("label", { for: "naam" }, "je naam"), nameInput),
-          btn,
-          err,
-        ),
-    h("p", { class: "label push-down small" }, "geen wachtwoord, geen e-mail. de passkey staat in je wachtwoordbeheer."),
+    canLogin()
+      ? h("div", { class: "stapel" }, info.existing ? null : h("div", { class: "veld" }, h("label", { for: "naam" }, "Je naam"), input), btn, err)
+      : inAppWarning(),
   );
 }
 
 function doneScreen() {
-  const homescreen = isStandalone
-    ? null
-    : h(
-        "div",
-        { class: "card" },
-        h("span", { class: "label" }, "zet hem op je beginscherm"),
-        isIos
-          ? h(
-              "ol",
-              { class: "steps" },
-              h("li", {}, "tik onderin op het deelicoon (vierkantje met pijl)."),
-              h("li", {}, "kies 'zet op beginscherm'."),
-              h("li", {}, "open prijswacht vanaf je beginscherm en tik op inloggen met passkey."),
-            )
-          : h(
-              "ol",
-              { class: "steps" },
-              h("li", {}, "open het menu van je browser (⋮)."),
-              h("li", {}, "kies 'app installeren' of 'toevoegen aan startscherm'."),
-            ),
-      );
+  const steps = isIos
+    ? ["Tik op het deelicoon, het vierkantje met de pijl.", "Kies 'Zet op beginscherm'.", "Open Prijswacht vanaf je beginscherm en log daar in."]
+    : ["Open het menu van je browser.", "Kies 'App installeren' of 'Toevoegen aan startscherm'."];
   return h(
     "section",
-    { class: "screen" },
-    brand(),
-    h("h1", { class: "hero", style: { marginTop: "40px" } }, "klaar."),
-    h("p", { class: "muted" }, "je passkey staat erin. hiermee log je voortaan in."),
-    homescreen,
-    h("a", { class: "btn", href: "#/" }, "naar je lijst"),
+    { class: "scherm" },
+    top(),
+    grogg(h("h1", {}, "Klaar.")),
+    isStandalone ? null : h("div", { class: "vlak" }, h("h2", {}, "Zet hem op je beginscherm"), h("ol", { class: "stappen" }, steps.map((t) => h("li", {}, t))), isIos ? h("p", { class: "zacht klein" }, "Alleen dan werken meldingen op een iPhone.") : null),
+    h("a", { class: "knop primair", href: home() }, "Naar je lijst"),
   );
 }
+
+// ---------- oordeel ----------
+
+// Elk oordeel een eigen icoon en woord, niet alleen een kleur.
+const VERDICTS = {
+  echte_deal: { label: "Echte deal", paths: ICONS.vink, cls: "omlaag" },
+  nep_korting: { label: "Nep-korting", paths: ICONS.weg, cls: "omhoog" },
+  meh: { label: "Meh", paths: ICONS.streep, cls: "zacht" },
+};
+
+function verdictBubble(it) {
+  const say = (title, text, v) => grogg(h("p", { class: `kop oordeel ${v?.cls ?? ""}` }, v ? icon(v.paths, 26) : null, h("span", {}, title)), text ? h("p", {}, text) : null);
+  const v = it.verdict;
+  if (it.pending) return say("Ik haal de prijs op.", "Duurt meestal een minuut.");
+  if (it.price == null) {
+    const refused = it.offers.filter((o) => ["geblokkeerd", "robots"].includes(o.status));
+    if (refused.length === it.offers.length) return say(`${startCase(shopName(refused[0].shop))} laat me niet binnen.`, "Plak hieronder een link van een andere winkel.");
+    if (it.offers.some((o) => o.in_stock === false)) return say("Nergens op voorraad.");
+    return say("Ik krijg nu geen prijs.");
+  }
+  if (targetHit(it)) return say(`Onder je doelprijs van ${euro(it.target)}.`, v && VERDICTS[v.kind] ? `${VERDICTS[v.kind].label}. ${verdictText(v)}` : null, { paths: ICONS.vink, cls: "omlaag" });
+  if (!v) return null; // server zonder oordeel
+  if (VERDICTS[v.kind]) return say(`${VERDICTS[v.kind].label}.`, verdictText(v), VERDICTS[v.kind]);
+  if (v.kind === "te_vroeg") return say("Te vroeg voor een oordeel.", `Ik heb ${plural(v.days, "dag", "dagen")} van de ${v.needed} die ik nodig heb.`);
+  return say("Gewone prijs.", `Laagste in ${v.days} dagen was ${euro(v.low)}.`);
+}
+
+function verdictText(v) {
+  if (v.kind === "echte_deal") return `Laagste in ${v.days} dagen. Meestal kost hij ${euro(v.median)}.`;
+  if (v.kind === "nep_korting") return `Eerst opgehoogd van ${euro(v.before)} naar ${euro(v.peak)}.`;
+  return v.seen ? `Lager dan gisteren, maar op ${dayLabel(v.seen)} was hij ook zo laag.` : "Lager dan gisteren, maar we zagen hem al lager.";
+}
+
+const pill = (label, paths, cls = "") => h("span", { class: `pil ${cls}` }, icon(paths, 14), label);
 
 // ---------- je lijst ----------
 
 async function listScreen() {
-  const data = await api("/api/items");
+  const { items, ...data } = await api("/api/items");
+  if (items.some((i) => i.pending)) refreshSoon("/");
   const bf = blackFriday();
+  const stale = items.length && "last_ok" in data && (!data.last_ok || Date.now() - Date.parse(data.last_ok) > 6 * 3_600_000);
 
-  const items = data.items.map((it) => {
-    const d = deltaText(it.delta);
-    const sub = it.pending
-      ? "we halen de prijs op…"
-      : it.price == null
-        ? `${it.shops} ${it.shops === 1 ? "winkel" : "winkels"} · nog geen prijs`
-        : `laagst bij ${it.shop} · ${it.shops} ${it.shops === 1 ? "winkel" : "winkels"}`;
-    return h(
-      "a",
-      { class: "item", href: `#/item/${it.id}` },
-      h("div", { class: "between" }, h("span", { class: "name" }, it.name), h("span", { class: `price${it.price == null ? " unknown" : ""}` }, euro(it.price))),
-      h("div", { class: "between small" }, h("span", { class: "muted" }, sub), d ? h("span", { class: `mono ${d.cls}` }, d.text) : null),
-    );
-  });
-
-  if (data.items.some((i) => i.pending)) refreshSoon("/");
-  return h(
-    "div",
-    { class: "screen-wrap", style: { display: "contents" } },
-    h(
-      "section",
-      { class: "screen" },
-      h("div", { class: "between", style: { alignItems: "center" } }, h("h1", { class: "title" }, "je lijst"), h("a", { class: "avatar", href: "#/account", "aria-label": "account" }, (me?.name ?? "?").slice(0, 1).toUpperCase())),
-      bf.left >= 0
-        ? h(
-            "div",
-            { class: "card" },
-            h("div", { class: "between label" }, h("span", {}, "black friday · 27 nov"), h("span", { class: "down" }, bf.left === 0 ? "vandaag" : `nog ${bf.left} ${bf.left === 1 ? "dag" : "dagen"}`)),
-            h("div", { class: "bar" }, h("div", { style: { width: `${Math.round(bf.progress * 100)}%` } })),
-            h("p", { class: "muted small" }, "we verzamelen nu prijzen. hoe langer de geschiedenis, hoe beter we straks een nep-korting herkennen."),
-          )
-        : null,
-      h(
-        "div",
-        { class: "between label" },
-        h("span", {}, `${data.items.length} ${data.items.length === 1 ? "item" : "items"} · ${data.shops} ${data.shops === 1 ? "winkel" : "winkels"}`),
-        lastPriceLine(data),
-      ),
-      items.length
-        ? h("div", { class: "stack" }, items)
-        : h("div", { class: "card" }, h("p", { class: "muted" }, "je volgt nog niets. plak de link van een product bij toevoegen."), h("a", { class: "btn", href: "#/toevoegen" }, "iets toevoegen")),
-    ),
-    tabs("lijst"),
+  return page(
+    "lijst",
+    top(),
+    grogg(h("h1", {}, listHeadline(items))),
+    bf && items.length
+      ? h(
+          "div",
+          { class: "vlak" },
+          h("div", { class: "tussen" }, h("h2", {}, "Black Friday"), h("span", { class: "zacht" }, bf.left ? `Nog ${plural(bf.left, "dag", "dagen")}` : "Vandaag")),
+          h("div", { class: "balk" }, h("div", { style: { width: `${Math.round(bf.progress * 100)}%` } })),
+        )
+      : null,
+    items.length
+      ? h("div", { class: "stapel" }, [...items].sort((a, b) => news(b) - news(a)).map(itemRow), stale && !items.some((i) => i.pending) ? h("p", { class: "omhoog klein" }, data.last_ok ? `Laatste prijs kwam binnen op ${when(data.last_ok)}.` : "Er kwam nog geen enkele prijs binnen.") : null)
+      : h("a", { class: "knop primair", href: "#/toevoegen" }, "Iets toevoegen"),
   );
 }
 
-// Wanneer kwam er voor het laatst een prijs binnen? Oranje na twee gemiste cycli van 3 uur.
-function lastPriceLine(data) {
-  if (!data.shops) return null;
-  // Een Worker van voor last_ok stuurt alleen last_check; dan dat tonen tot de Worker bijgewerkt is.
-  if (!("last_ok" in data)) return data.last_check ? h("span", {}, `laatste check ${when(data.last_check)}`) : null;
-  const stale = !data.last_ok || Date.now() - Date.parse(data.last_ok) > 6 * 3_600_000;
-  return h("span", { class: stale ? "up" : "" }, data.last_ok ? `laatste prijs ${when(data.last_ok)}` : "nog geen prijs binnen");
+const targetHit = (i) => i.target != null && i.price != null && i.price <= i.target;
+// Nieuws bovenaan; de rest blijft op naam (sorteren is stabiel).
+const news = (i) => (targetHit(i) ? 3 : i.verdict === "echte_deal" ? 2 : i.delta?.cents < 0 && i.verdict !== "nep_korting" ? 1 : 0);
+
+// Eén zin: het belangrijkste dat er nu te melden is.
+function listHeadline(items) {
+  if (!items.length) return "Wat wil je hebben?";
+  const names = (list, one, many) => (list.length === 1 ? one(list[0]) : many(list.length));
+  const hit = items.filter(targetHit);
+  if (hit.length) return names(hit, (i) => `${i.name} zit onder je doelprijs.`, (n) => `${n} dingen zitten onder je doelprijs.`);
+  const deals = items.filter((i) => i.verdict === "echte_deal");
+  if (deals.length) return names(deals, (i) => `${i.name} is een echte deal.`, (n) => `${n} echte deals.`);
+  const down = items.filter((i) => i.delta?.cents < 0 && i.verdict !== "nep_korting");
+  if (down.length) return names(down, (i) => `${i.name} zakte ${euro(-i.delta.cents)}.`, (n) => `${n} dingen zijn gezakt.`);
+  if (items.some((i) => i.pending)) return "Ik haal de prijs op.";
+  const refused = items.filter((i) => i.refused);
+  if (refused.length === items.length) return `${startCase(shopName(refused[0].refused))} laat me niet binnen. Plak een andere winkel.`;
+  if (items.every((i) => i.price == null)) return "Ik krijg nu geen enkele prijs.";
+  return "Niets gezakt deze week.";
+}
+
+function itemRow(it) {
+  const v = VERDICTS[it.verdict];
+  const change = it.delta?.cents;
+  const sub = it.pending
+    ? "Prijs wordt opgehaald"
+    : it.price != null
+      ? `${startCase(shopName(it.shop))}${it.shops > 1 ? `, laagste van ${it.shops}` : ""}`
+      : it.refused
+        ? `${startCase(shopName(it.refused))} weigert ons`
+        : plural(it.shops, "winkel", "winkels");
+  const pills = [
+    targetHit(it) ? pill("Doelprijs", ICONS.vink, "omlaag") : null,
+    v ? pill(v.label, v.paths, v.cls) : null,
+    // Een daling die nep-korting is krijgt geen groen.
+    change ? pill(`${euro(Math.abs(change))} deze week`, change < 0 ? ICONS.omlaag : ICONS.omhoog, change > 0 ? "omhoog" : it.verdict === "nep_korting" ? "zacht" : "omlaag") : null,
+  ].filter(Boolean);
+  return h(
+    "a",
+    { class: "rij", href: `#/item/${it.id}` },
+    h("div", { class: "tussen" }, h("span", { class: "naam" }, it.name), it.pending ? null : h("span", { class: `prijs${it.price == null ? " geen" : ""}` }, it.price == null ? "Geen prijs" : euro(it.price))),
+    h("span", { class: `klein ${it.refused ? "omhoog" : "zacht"}` }, sub),
+    pills.length ? h("div", { class: "pillen" }, pills) : null,
+  );
 }
 
 // ---------- item ----------
@@ -465,138 +485,148 @@ async function itemScreen(id) {
     it = await api(`/api/items/${id}`);
   } catch (e) {
     // Samengevoegd met een ander item (zelfde EAN) of niet meer gevolgd: terug naar de lijst.
-    if (e.status === 404) {
-      location.hash = "#/";
-      return listScreen();
-    }
-    throw e;
+    if (e.status !== 404) throw e;
+    history.replaceState(null, "", "#/");
+    return listScreen();
   }
-  const shops = it.offers.length;
   if (it.pending) refreshSoon(`/item/${id}`);
 
-  const chartCard =
+  return page(
+    "lijst",
+    h("a", { class: "terug", href: "#/" }, icon(ICONS.terug, 20), "Je lijst"),
+    h(
+      "div",
+      { class: "stapel" },
+      h("h1", { style: { fontSize: "26px" } }, it.name),
+      it.price == null ? null : h("div", {}, h("div", { class: "prijs groot" }, euro(it.price)), h("p", { class: "zacht" }, `Bij ${shopName(it.shop)}`)),
+    ),
+    verdictBubble(it),
     it.series.length >= 2
       ? h(
           "div",
-          { class: "card" },
-          h("div", { class: "between label" }, h("span", {}, "laagste prijs per dag"), h("span", {}, `${it.stats.days} ${it.stats.days === 1 ? "dag" : "dagen"}`)),
+          { class: "vlak" },
           priceChart(it.series),
-          h(
-            "div",
-            { class: "stats" },
-            h("div", {}, h("span", { class: "label" }, "90d laag"), h("span", {}, euro(it.stats.low))),
-            h("div", {}, h("span", { class: "label" }, "mediaan"), h("span", {}, euro(it.stats.median))),
-            h("div", {}, h("span", { class: "label" }, "90d hoog"), h("span", {}, euro(it.stats.high))),
-          ),
+          h("dl", { class: "cijfers" }, [["Laagste", it.stats.low], ["Meestal", it.stats.median], ["Hoogste", it.stats.high]].map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, euro(v))))),
         )
-      : h(
-          "div",
-          { class: "card" },
-          h("span", { class: "label" }, "prijsverloop"),
-          h("p", { class: "muted" }, it.pending ? "we halen de prijs op. dat duurt meestal een minuut." : "nog te weinig geschiedenis voor een grafiek. vanaf morgen staat hier de lijn."),
-        );
-
-  return h(
-    "div",
-    { style: { display: "contents" } },
-    h(
-      "section",
-      { class: "screen" },
-      h("a", { class: "back", href: "#/" }, "← je lijst"),
-      h(
-        "div",
-        { class: "stack", style: { gap: "6px" } },
-        h("span", { class: "label" }, `${shops} ${shops === 1 ? "winkel" : "winkels"}${it.ean ? ` · ean ${it.ean}` : ""}`),
-        h("h1", { class: "title" }, it.name),
-        h(
-          "div",
-          { class: "row", style: { alignItems: "baseline", marginTop: "6px", flexWrap: "wrap" } },
-          h("span", { class: `price big${it.price == null ? " unknown" : ""}` }, euro(it.price)),
-          h("span", { class: "muted small" }, it.price == null ? "geen winkel gaf nu een prijs" : `laagst nu, bij ${it.shop}`),
-        ),
-      ),
-      chartCard,
-      h(
-        "div",
-        { class: "stack", style: { gap: "8px" } },
-        h("span", { class: "label" }, "per winkel"),
-        it.offers.map((o) =>
-          h(
-            "div",
-            { class: "offer" },
-            h("span", { class: "what" }, h("span", { class: "shop" }, o.shop), h("span", { class: "meta" }, offerMeta(o))),
-            h("span", { class: `price${o.price == null ? " unknown" : ""}` }, o.price == null ? "?" : euro(o.price)),
-            h("a", { class: "icon-link", href: o.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `open ${o.shop}` }, icon(ICONS.out, 18)),
-          ),
-        ),
-      ),
-      h("p", { class: "label small" }, "een prijs die we niet konden ophalen blijft leeg. we raden niet."),
-      addShopCard(id),
-      stopButton(id, it.name),
-    ),
-    tabs("lijst"),
+      : null,
+    shopsCard(it),
+    // Een server van voor fase 4 kent deze instellingen niet; dan ook niet tonen.
+    "every_drop" in it ? watchCard(it) : null,
+    stopButton(it),
   );
 }
 
-function addShopCard(id) {
+function shopsCard(it) {
+  const err = errorLine();
+  const rows = it.offers.map((o) => {
+    const remove = h("button", { class: "icoon", type: "button", "aria-label": `${shopName(o.shop)} weghalen` }, icon(ICONS.weg, 18));
+    remove.addEventListener("click", async () => {
+      if (!confirm(`${startCase(shopName(o.shop))} weghalen bij dit item?${it.followers > 1 ? " Dat geldt ook voor de anderen die het volgen." : ""}`)) return;
+      try {
+        await api(`/api/items/${it.id}/winkels/${o.id}`, { method: "DELETE" });
+        render();
+      } catch (e) {
+        err.textContent = e.message;
+      }
+    });
+    return h(
+      "div",
+      { class: "winkel" },
+      h("span", { class: "wat" }, h("b", {}, startCase(shopName(o.shop))), h("span", { class: "zacht klein" }, offerMeta(o))),
+      o.price == null ? null : h("span", { class: `prijs${o.in_stock === false ? " geen" : ""}` }, euro(o.price)),
+      h("a", { class: "icoon", href: o.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Open ${shopName(o.shop)}` }, icon(ICONS.open, 18)),
+      it.offers.length > 1 && o.id && (it.followers === 1 || me.isAdmin) ? remove : null,
+    );
+  });
+  return h("div", { class: "stapel" }, h("h2", {}, "Winkels"), h("div", { class: "vlak winkels" }, rows), err, addShopForm(it.id));
+}
+
+function addShopForm(id) {
   const err = errorLine();
   const input = linkInput("winkel");
-  const btn = h("button", { class: "btn quiet", type: "button" }, "winkel toevoegen");
-  btn.addEventListener("click", async () => {
-    err.textContent = "";
-    const done = busy(btn, "even wachten…");
-    try {
+  const btn = button("Winkel toevoegen", () => submit());
+  const submit = () => {
+    if (!input.value.trim()) return needLink(err, input);
+    run(btn, err, async () => {
       await api(`/api/items/${id}/winkels`, { body: { url: input.value } });
       render();
-    } catch (e) {
-      done();
-      err.textContent = e.message;
+    });
+  };
+  onEnter(input, submit);
+  return h("div", { class: "vlak" }, h("div", { class: "veld" }, h("label", { for: "link-winkel" }, "Zelfde product bij een andere winkel"), input), h("div", { class: "knoppen" }, btn, pasteButton(input)), err);
+}
+
+function watchCard(it) {
+  const err = errorLine();
+  const input = h("input", { id: "doel", type: "text", inputmode: "decimal", autocomplete: "off", placeholder: it.stats.low ? euro(it.stats.low) : "€ 299", value: it.target == null ? "" : euro(it.target) });
+  const drops = h("input", { type: "checkbox", checked: it.every_drop });
+  const btn = button("Bewaren", () => {
+    const target = parseEuro(input.value);
+    if (Number.isNaN(target)) {
+      err.textContent = "Vul een bedrag in, zoals 299 of 299,95.";
+      input.focus();
+      return;
     }
+    run(btn, err, async () => {
+      await api(`/api/items/${it.id}`, { method: "PUT", body: { target, every_drop: drops.checked } });
+      input.defaultValue = input.value;
+      render();
+    });
   });
+  onEnter(input, () => btn.click());
   return h(
     "div",
-    { class: "card" },
-    h("span", { class: "label" }, "nog een winkel"),
-    h("p", { class: "muted small" }, "zelfde product bij een andere winkel? plak die link hier."),
-    h("div", { class: "field" }, h("label", { for: "link-winkel" }, "link"), input, pasteButton(input)),
-    btn,
-    err,
+    { class: "stapel" },
+    h("h2", {}, "Meld het me"),
+    h("div", { class: "vlak" }, h("div", { class: "veld" }, h("label", { for: "doel" }, "Vanaf deze prijs"), input), h("label", { class: "vink" }, drops, "Ook bij elke daling van 2% of meer"), btn, err),
   );
 }
 
-function stopButton(id, name) {
-  const btn = h("button", { class: "linkbtn warn", type: "button" }, "stop met volgen");
-  btn.addEventListener("click", async () => {
-    if (!confirm(`${name} niet meer volgen?`)) return;
-    try {
-      await api(`/api/items/${id}`, { method: "DELETE" });
+function stopButton(it) {
+  const err = errorLine();
+  const btn = h("button", { class: "tekstknop omhoog", type: "button" }, "Stop met volgen");
+  btn.addEventListener("click", () => {
+    if (!confirm(`${it.name} niet meer volgen?`)) return;
+    run(btn, err, async () => {
+      await api(`/api/items/${it.id}`, { method: "DELETE" });
       location.hash = "#/";
-    } catch (e) {
-      alert(e.message);
-    }
+    });
   });
-  return btn;
+  return h("div", {}, btn, err);
 }
 
 // ---------- toevoegen ----------
 
 function linkInput(key) {
-  return h("input", { id: `link-${key}`, type: "url", inputmode: "url", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "https://www.coolblue.nl/product/…" });
+  return h("input", { id: `link-${key}`, type: "url", inputmode: "url", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "Plak de link van het product" });
 }
 
-// Plakken uit het klembord. Safari vraagt dan zelf om toestemming ("plak").
+function needLink(err, input) {
+  err.textContent = "Plak eerst een link.";
+  input.focus();
+}
+
+function onEnter(input, fn) {
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") fn();
+  });
+}
+
+// Plakken uit het klembord. Safari vraagt dan zelf om toestemming ("Plak").
 function pasteButton(input) {
   if (!navigator.clipboard?.readText) return null;
-  const b = h("button", { class: "btn quiet", type: "button" }, "plak link");
-  b.addEventListener("click", async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text) input.value = text.trim();
-    } catch {
-      input.focus();
-    }
-  });
-  return b;
+  return h("button", {
+    class: "knop",
+    type: "button",
+    onclick: async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) input.value = text.trim();
+      } catch {
+        input.focus();
+      }
+    },
+  }, "Plakken");
 }
 
 function addScreen() {
@@ -606,48 +636,27 @@ function addScreen() {
     input.value = sharedLink;
     sharedLink = null;
   }
-  const btn = h("button", { class: "btn", type: "button" }, "volgen");
-  const submit = async () => {
-    err.textContent = "";
-    if (!input.value.trim()) {
-      err.textContent = "plak eerst een link.";
-      input.focus();
-      return;
-    }
-    const done = busy(btn, "even wachten…");
-    try {
+  const btn = button("Volgen", () => submit(), { kind: "primair" });
+  const submit = () => {
+    if (!input.value.trim()) return needLink(err, input);
+    run(btn, err, async () => {
       const { id } = await api("/api/items", { body: { url: input.value } });
       location.hash = `#/item/${id}`;
-    } catch (e) {
-      done();
-      err.textContent = e.message;
-    }
+    });
   };
-  btn.addEventListener("click", submit);
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") submit();
-  });
+  onEnter(input, submit);
+  // bol weigert ons al sinds oktober: dat hoor je hier, niet pas na het toevoegen.
+  const bol = h("p", { class: "omhoog", role: "status" });
+  const warn = () => (bol.textContent = /\bbol\.com\//i.test(input.value) ? "Bol laat ons niet binnen. Zoek hetzelfde product bij een andere winkel, anders komt er geen prijs." : "");
+  input.addEventListener("input", warn);
+  warn();
+  const paste = pasteButton(input);
+  paste?.addEventListener("click", () => setTimeout(warn, 500));
 
-  const android = /Android/.test(ua);
-  return h(
-    "div",
-    { style: { display: "contents" } },
-    h(
-      "section",
-      { class: "screen" },
-      h("h1", { class: "title" }, "iets volgen"),
-      h(
-        "p",
-        { class: "muted" },
-        android
-          ? "deel een product vanuit de winkel-app of browser naar prijswacht, of kopieer de link en plak hem hier."
-          : "kopieer in de winkel-app of browser de link van het product (delen → kopieer) en plak hem hier.",
-      ),
-      h("div", { class: "field" }, h("label", { for: "link-nieuw" }, "link naar het product"), input),
-      h("div", { class: "stack" }, pasteButton(input), btn, err),
-      h("p", { class: "label small" }, "werkt met coolblue, amazon, mediamarkt en de meeste andere winkels. bol weigert ons voorlopig. volgt iemand anders het al, dan krijg je de geschiedenis er gratis bij."),
-    ),
-    tabs("toevoegen"),
+  return page(
+    "toevoegen",
+    grogg(h("h1", {}, "Welk product?"), h("p", {}, /Android/.test(ua) ? "Deel het vanuit de winkel-app naar Prijswacht, of plak de link." : "Kopieer de link in de winkel-app en plak hem hier.")),
+    h("div", { class: "stapel" }, h("div", { class: "veld" }, h("label", { for: "link-nieuw" }, "Link"), input), bol, h("div", { class: "knoppen" }, btn, paste), err),
   );
 }
 
@@ -656,129 +665,112 @@ let refreshTimer;
 function refreshSoon(route) {
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => {
-    if ((location.hash.replace(/^#/, "") || "/") === route && document.visibilityState === "visible") render();
+    if (currentRoute() !== route) return;
+    if (document.visibilityState === "visible" && !typing()) render();
+    else refreshSoon(route);
   }, 20_000);
 }
 
 // ---------- account ----------
 
 async function accountScreen() {
-  const logout = h("button", { class: "linkbtn warn", type: "button" }, "uitloggen op dit apparaat");
+  const [push, admin] = await Promise.all([pushCard(), me.isAdmin ? adminPanel() : null]);
+  const logout = h("button", { class: "tekstknop omhoog", type: "button" }, "Uitloggen op dit apparaat");
   logout.addEventListener("click", async () => {
-    try {
-      await api("/api/uitloggen", { body: {} });
-    } catch {
-      /* token is lokaal toch weg */
-    }
+    await meldingen.disable().catch(() => {});
+    await api("/api/uitloggen", { body: {} }).catch(() => {}); // token is lokaal toch weg
     setToken(null);
     me = null;
     location.hash = "#/";
-    render();
   });
+  return page("account", h("h1", { style: { fontSize: "28px" } }, me.name), push, admin, logout);
+}
 
-  return h(
-    "div",
-    { style: { display: "contents" } },
-    h(
-      "section",
-      { class: "screen" },
-      h("h1", { class: "title" }, "account"),
-      h("div", { class: "card" }, h("span", { class: "label" }, "ingelogd als"), h("span", { style: { fontWeight: 600 } }, me.name), me.isAdmin ? h("span", { class: "label" }, "beheerder") : null),
-      me.isAdmin ? await adminPanel() : null,
-      h("p", { class: "muted small" }, "meldingen komen in een volgende versie."),
-      logout,
-    ),
-    tabs("account"),
-  );
+async function pushCard() {
+  let key;
+  try {
+    ({ key } = await api("/api/meldingen"));
+  } catch (e) {
+    if (e.status === 401) throw e;
+    return null; // server zonder meldingen
+  }
+  const card = (...children) => h("div", { class: "stapel" }, h("h2", {}, "Meldingen"), h("div", { class: "vlak" }, children));
+  if (!meldingen.supported) return card(h("p", {}, isIos && !isStandalone ? "Op een iPhone werken meldingen alleen als Prijswacht op je beginscherm staat." : "Deze browser kan geen meldingen ontvangen."));
+
+  const err = errorLine();
+  const note = h("p", { class: "zacht", role: "status" });
+  const sub = await meldingen.currentSubscription().catch(() => null);
+  if (sub) {
+    // De server kan het abonnement kwijt zijn (opgeruimd na een fout). Opnieuw aanmelden is gratis.
+    api("/api/meldingen", { body: { subscription: sub.toJSON() } }).catch(() => {});
+    const test = button("Stuur een test", () =>
+      run(test, err, async () => {
+        const { outcome } = await api("/api/meldingen/test", { body: {} });
+        if (outcome !== "verstuurd") throw new Error("De test kwam niet aan. Zet meldingen uit en weer aan.");
+        note.textContent = "Verstuurd.";
+      }));
+    const off = h("button", { class: "tekstknop", type: "button" }, "Uitzetten");
+    off.addEventListener("click", () => run(off, err, async () => { await meldingen.disable(); render(); }));
+    return card(h("p", {}, "Aan op dit apparaat. Tussen 23:00 en 8:00 blijft het stil."), h("div", { class: "knoppen" }, test, off), note, err);
+  }
+  const on = button("Meldingen aanzetten", () => run(on, err, async () => { await meldingen.enable(key); render(); }), { kind: "primair", paths: ICONS.bel });
+  return card(on, err);
 }
 
 async function adminPanel() {
   const [{ invites }, { users }] = await Promise.all([api("/api/beheer/uitnodigingen"), api("/api/beheer/gebruikers")]);
   const err = errorLine();
-  const result = h("div", { class: "stack" });
-  const nameInput = h("input", { id: "uitnodigen", type: "text", maxlength: 40, autocomplete: "off", placeholder: "sanne" });
-  const make = h("button", { class: "btn", type: "button" }, "maak uitnodiging");
-  make.addEventListener("click", async () => {
-    err.textContent = "";
-    const done = busy(make, "even wachten…");
-    try {
-      const { link, expires_at } = await api("/api/beheer/uitnodigingen", { body: { name: nameInput.value.trim() || null } });
-      result.replaceChildren(...inviteResult(link, expires_at));
-    } catch (e) {
-      err.textContent = e.message;
-    }
-    done();
-  });
+  const result = h("div", { class: "stapel" });
+  const input = h("input", { id: "uitnodigen", type: "text", maxlength: 40, autocomplete: "off", placeholder: "Sanne" });
+  const invite = (btn, body, name) =>
+    run(btn, err, async () => {
+      const { link, expires_at } = await api("/api/beheer/uitnodigingen", { body });
+      result.replaceChildren(...inviteResult(link, expires_at, name));
+      result.scrollIntoView({ block: "nearest" });
+    });
+  const make = button("Maak uitnodiging", () => invite(make, { name: input.value.trim() || null }, input.value.trim()));
+  onEnter(input, () => make.click());
 
-  const userRows = users.map((u) => {
-    const row = h(
+  const people = users.map((u) => {
+    const again = h("button", { class: "tekstknop", type: "button" }, "Nieuwe link");
+    again.addEventListener("click", () => invite(again, { userId: u.id }, u.name));
+    const revoke = h("button", { class: "tekstknop omhoog", type: "button" }, "Intrekken");
+    revoke.addEventListener("click", () => {
+      if (!confirm(`${u.name} overal uitloggen en de passkeys verwijderen?`)) return;
+      run(revoke, err, async () => {
+        await api(`/api/beheer/gebruikers/${u.id}/intrekken`, { body: {} });
+        render();
+      });
+    });
+    return h(
       "div",
-      { class: "offer" },
-      h("span", { class: "what" }, h("span", { class: "shop" }, u.name), h("span", { class: "meta" }, `${u.passkeys} ${u.passkeys === 1 ? "passkey" : "passkeys"}${u.last_seen_at ? ` · gezien ${when(u.last_seen_at)}` : ""}`)),
+      { class: "winkel" },
+      h("span", { class: "wat" }, h("b", {}, u.name), h("span", { class: "zacht klein" }, u.passkeys ? (u.last_seen_at ? `Gezien ${when(u.last_seen_at)}` : "Nog niet gezien") : "Geen passkey")),
+      u.id === me.id ? null : h("span", { class: "knoppen" }, again, u.passkeys ? revoke : null),
     );
-    if (u.id !== me.id) {
-      const again = h("button", { class: "linkbtn", type: "button" }, "nieuwe link");
-      again.addEventListener("click", async () => {
-        err.textContent = "";
-        try {
-          const { link, expires_at } = await api("/api/beheer/uitnodigingen", { body: { userId: u.id } });
-          result.replaceChildren(...inviteResult(link, expires_at, u.name));
-          result.scrollIntoView({ block: "nearest" });
-        } catch (e) {
-          err.textContent = e.message;
-        }
-      });
-      const revoke = h("button", { class: "linkbtn warn", type: "button" }, "intrekken");
-      revoke.addEventListener("click", async () => {
-        if (!confirm(`${u.name} uitloggen op alle apparaten en passkeys verwijderen?`)) return;
-        try {
-          await api(`/api/beheer/gebruikers/${u.id}/intrekken`, { body: {} });
-          render();
-        } catch (e) {
-          err.textContent = `intrekken niet gelukt: ${e.message}`;
-          err.scrollIntoView({ block: "nearest" });
-        }
-      });
-      row.append(h("span", { class: "stack", style: { gap: 0 } }, again, revoke));
-    }
-    return row;
   });
+  const open = invites.filter((i) => i.status === "open");
 
   return h(
     "div",
-    { class: "stack", style: { gap: "20px" } },
-    h(
-      "div",
-      { class: "card" },
-      h("span", { class: "label" }, "iemand uitnodigen"),
-      h("div", { class: "field" }, h("label", { for: "uitnodigen" }, "naam (mag leeg)"), nameInput),
-      make,
-      err,
-      result,
-    ),
-    h("div", { class: "stack", style: { gap: "8px" } }, h("span", { class: "label" }, "mensen"), userRows),
-    invites.length
-      ? h(
-          "div",
-          { class: "stack", style: { gap: "8px" } },
-          h("span", { class: "label" }, "uitnodigingen"),
-          invites.slice(0, 10).map((i) => h("div", { class: "between small" }, h("span", {}, i.name || "zonder naam"), h("span", { class: `mono ${i.status === "open" ? "down" : "flat"}` }, i.status))),
-        )
-      : null,
+    { class: "stapel" },
+    h("h2", {}, "Iemand uitnodigen"),
+    h("div", { class: "vlak" }, h("div", { class: "veld" }, h("label", { for: "uitnodigen" }, "Naam"), input), make, err, result),
+    h("h2", {}, "Mensen"),
+    h("div", { class: "vlak winkels" }, people, open.map((i) => h("div", { class: "winkel" }, h("span", { class: "wat" }, h("b", {}, i.name || "Zonder naam"), h("span", { class: "zacht klein" }, `Uitgenodigd, tot ${when(i.expires_at)}`))))),
   );
 }
 
-function inviteResult(link, expiresAt, forName) {
-  const out = [h("p", { class: "muted small" }, `${forName ? `nieuwe passkey voor ${forName}. ` : ""}werkt één keer, tot ${when(expiresAt)}. stuur hem zelf door.`), h("p", { class: "copy" }, link)];
-  if (navigator.share) {
-    out.push(h("button", { class: "btn quiet", type: "button", onclick: () => navigator.share({ text: "je uitnodiging voor prijswacht. open hem in safari of chrome:", url: link }).catch(() => {}) }, icon(ICONS.share, 20), "delen"));
-  } else {
-    const b = h("button", { class: "btn quiet", type: "button" }, "kopiëren");
-    b.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(link).catch(() => {});
-      b.textContent = "gekopieerd";
-    });
-    out.push(b);
-  }
-  return out;
+function inviteResult(link, expiresAt, name) {
+  const share = navigator.share
+    ? button("Delen", () => navigator.share({ text: "Je uitnodiging voor Prijswacht. Open hem in Safari of Chrome:", url: link }).catch(() => {}), { kind: "primair", paths: ICONS.deel })
+    : null;
+  const copy = button("Kopiëren", () => copyText(copy, link));
+  return [h("p", {}, `${name ? `Voor ${name}. ` : ""}Werkt één keer, tot ${when(expiresAt)}.`), h("p", { class: "kopie" }, link), h("div", { class: "knoppen" }, share, copy)];
 }
+
+// ---------- start ----------
+
+// Onderaan, want de schermen hierboven gebruiken constanten die dan pas bestaan.
+addEventListener("hashchange", render);
+render();

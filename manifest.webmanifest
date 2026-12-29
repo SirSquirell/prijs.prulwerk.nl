@@ -1,18 +1,23 @@
 {
-  "name": "prijswacht",
-  "short_name": "prijswacht",
-  "description": "volgt prijzen bij nederlandse winkels.",
+  "name": "Prijswacht",
+  "short_name": "Prijswacht",
+  "description": "Volgt prijzen bij Nederlandse winkels.",
   "lang": "nl",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#050505",
-  "theme_color": "#050505",
+  "background_color": "#EAF4EE",
+  "theme_color": "#EAF4EE",
   "icons": [
     {
       "src": "/favicon.svg",
       "type": "image/svg+xml",
       "sizes": "any"
+    },
+    {
+      "src": "/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
     },
     {
       "src": "/icon-512.png",
@@ -24,11 +29,6 @@
       "type": "image/png",
       "sizes": "512x512",
       "purpose": "maskable"
-    },
-    {
-      "src": "/apple-touch-icon.png",
-      "type": "image/png",
-      "sizes": "180x180"
     }
   ],
   "share_target": {
@@ -39,5 +39,6 @@
       "text": "text",
       "url": "url"
     }
-  }
+  },
+  "id": "/"
 }

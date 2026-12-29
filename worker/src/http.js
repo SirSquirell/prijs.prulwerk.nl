@@ -33,15 +33,15 @@ export function json(data, status = 200) {
 }
 
 export async function readJson(request) {
-  if (!(request.headers.get("Content-Type") ?? "").includes("application/json")) throw new HttpError(415, "verwacht json");
+  if (!(request.headers.get("Content-Type") ?? "").includes("application/json")) throw new HttpError(415, "Verwacht json.");
   const text = await request.text();
-  if (text.length > 20_000) throw new HttpError(413, "te groot");
+  if (text.length > 20_000) throw new HttpError(413, "Te groot.");
   let parsed;
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new HttpError(400, "ongeldige json");
+    throw new HttpError(400, "Ongeldige json.");
   }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new HttpError(400, "ongeldige json");
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new HttpError(400, "Ongeldige json.");
   return parsed;
 }

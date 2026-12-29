@@ -1,4 +1,5 @@
 // schema.org Product/Offer uit JSON-LD-blokken halen.
+import { decodeEntities } from "./entities.js";
 import { normalizeGtin, parsePriceToCents } from "./price.js";
 
 const IN_STOCK = ["instock", "limitedavailability", "onlineonly", "instoreonly"];
@@ -17,7 +18,7 @@ export function productFromJsonLd(texts) {
     const offer = pickOffer(product.offers);
     if (!offer) continue;
     return {
-      name: typeof product.name === "string" ? product.name.trim() : null,
+      name: nameOf(product),
       image: imageOf(product.image),
       gtin: gtinOf(product) ?? gtinOf(offer.node),
       priceCents: offer.priceCents,
@@ -27,9 +28,13 @@ export function productFromJsonLd(texts) {
   }
   if (products.length) {
     const p = products[0];
-    return { name: typeof p.name === "string" ? p.name.trim() : null, image: imageOf(p.image), gtin: gtinOf(p), priceCents: null, currency: null, inStock: null };
+    return { name: nameOf(p), image: imageOf(p.image), gtin: gtinOf(p), priceCents: null, currency: null, inStock: null };
   }
   return null;
+}
+
+function nameOf(product) {
+  return typeof product.name === "string" ? decodeEntities(product.name).replace(/\s+/g, " ").trim().slice(0, 200) || null : null;
 }
 
 function safeParse(text) {
@@ -68,6 +73,8 @@ function pickOffer(offers) {
   const list = Array.isArray(offers) ? offers : offers ? [offers] : [];
   for (const o of list) {
     if (!o || typeof o !== "object") continue;
+    // Tweedehands of refurbished is een ander product dan nieuw.
+    if (/(used|refurbished|damaged)condition/i.test(String(o.itemCondition ?? ""))) continue;
     if (hasType(o, "AggregateOffer")) {
       const inner = pickOffer(o.offers);
       if (inner) return inner;

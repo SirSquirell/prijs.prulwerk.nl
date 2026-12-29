@@ -29,7 +29,7 @@ export function parseRobots(text) {
 
 export function isAllowed(groups, token, path) {
   const t = token.toLowerCase();
-  let matching = groups.filter((g) => g.agents.some((a) => a !== "*" && t.includes(a)));
+  let matching = groups.filter((g) => g.agents.some((a) => a && a !== "*" && t.includes(a)));
   if (!matching.length) matching = groups.filter((g) => g.agents.includes("*"));
   const rules = matching.flatMap((g) => g.rules);
 

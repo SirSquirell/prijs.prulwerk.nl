@@ -1,6 +1,6 @@
 # 0005: AI via Workers AI, alleen voor matchen en formuleren
 
-Datum: 2026-10-08 · Status: besloten
+Datum: 2026-10-08 · Status: vervallen (zie 0011)
 Vraag: welke AI, en waarvoor?
 Besluit: Workers AI (gratis dagbudget, zelfde Cloudflare-account). Alleen voor productmatch bij
 toevoegen en de tekst van meldingen. Het oordeel zelf is vaste code.

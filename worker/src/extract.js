@@ -2,11 +2,19 @@
 // Bewust een tekstscan en geen HTMLRewriter: het gratis plan geeft 10 ms CPU per aanroep. Gemeten op een
 // echte Coolblue-pagina van 1,6 MB: HTMLRewriter 12-16 ms, response.text() plus deze scan 6-9 ms.
 // Streamen met vroeg stoppen was trager door de vele kleine stukjes. Zie test/page.test.js voor de fixtures.
+import { decodeEntities } from "./entities.js";
 import { productFromJsonLd } from "./jsonld.js";
 
 const LD_RE = /<script\b[^>]*type\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script\s*>/gi;
 
+// Ruim boven een normale productpagina (Coolblue: 1,6 MB). Groter past niet in de CPU-tijd.
+const MAX_BYTES = 5_000_000;
+
 export async function extractPage(response, shop) {
+  if (Number(response.headers.get("Content-Length")) > MAX_BYTES) {
+    await response.body?.cancel();
+    throw new Error("pagina te groot");
+  }
   return extractFromHtml(await response.text(), shop);
 }
 
@@ -68,14 +76,4 @@ function attr(tag, name) {
 
 function innerText(s) {
   return decodeEntities(s ?? "").replace(/\s+/g, " ").trim();
-}
-
-function decodeEntities(s) {
-  return s
-    .replace(/&nbsp;/g, " ")
-    .replace(/&euro;/g, "€")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, "&");
 }
