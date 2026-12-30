@@ -31,7 +31,8 @@ const TRACKING = /^(utm_.*|gclid|fbclid|msclkid|ref|ref_|referrer|cid|bltgh|bltg
 // Een geplakte of gedeelde link netjes maken. Geeft null als het geen bruikbare winkellink is.
 // Deelmenu's sturen soms tekst met een link erin ("Bekijk dit op bol: https://..."): de eerste link telt.
 export function normalizeProductUrl(input) {
-  const raw = String(input ?? "").trim().match(/https?:\/\/[^\s<>"']+/i)?.[0];
+  // Een punt of komma achter de link is van de zin eromheen, niet van de link.
+  const raw = String(input ?? "").trim().match(/https?:\/\/[^\s<>"']+/i)?.[0].replace(/[.,;:!?]+$/, "");
   if (!raw || raw.length > 2000) return null;
   let url;
   try {

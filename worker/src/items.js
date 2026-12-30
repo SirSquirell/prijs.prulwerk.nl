@@ -176,7 +176,24 @@ export async function addItem(env, user, body, now, fetchImpl = fetch) {
 
   let offer = await db.prepare(`SELECT id, product_id, active FROM offers WHERE url = ?1`).bind(url).first();
   let existing = !!offer;
-  if (!offer) {
+  // Uit staat terwijl het item nog andere winkels heeft: iemand haalde deze link daar weg. Dan niet terug bij dat item,
+  // maar een eigen item, met de prijzen die er al waren. Is het toch hetzelfde product, dan voegt de EAN ze weer samen.
+  const removed = offer && !offer.active && (await db.prepare(`SELECT 1 FROM offers WHERE product_id = ?1 AND active = 1`).bind(offer.product_id).first());
+  if (removed) {
+    await ensureCapacity(db);
+    const product = await db.prepare(`INSERT INTO products (name, named, created_at) VALUES (?1, 0, ?2) RETURNING id`).bind(`Nieuw item bij ${shopLabel(shopFromUrl(url))}`, now).first();
+    const moved = await db
+      .prepare(`UPDATE offers SET product_id = ?2, active = 1, last_checked_at = NULL, fail_count = 0 WHERE id = ?1 AND product_id = ?3 AND active = 0 RETURNING product_id`)
+      .bind(offer.id, product.id, offer.product_id)
+      .first();
+    if (moved) {
+      existing = false;
+    } else {
+      // Iemand anders voegde dezelfde weggehaalde link net tegelijk toe: volg dat item.
+      await db.prepare(`DELETE FROM products WHERE id = ?1`).bind(product.id).run();
+    }
+    offer = moved ?? (await db.prepare(`SELECT product_id FROM offers WHERE id = ?1`).bind(offer.id).first());
+  } else if (!offer) {
     await ensureCapacity(db);
     const shop = shopFromUrl(url);
     const product = await db.prepare(`INSERT INTO products (name, named, created_at) VALUES (?1, 0, ?2) RETURNING id`).bind(`Nieuw item bij ${shopLabel(shop)}`, now).first();
