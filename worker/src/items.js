@@ -182,9 +182,17 @@ export async function addItem(env, user, body, now, fetchImpl = fetch) {
   if (removed) {
     await ensureCapacity(db);
     const product = await db.prepare(`INSERT INTO products (name, named, created_at) VALUES (?1, 0, ?2) RETURNING id`).bind(`Nieuw item bij ${shopLabel(shopFromUrl(url))}`, now).first();
-    await db.prepare(`UPDATE offers SET product_id = ?2, active = 1, last_checked_at = NULL, fail_count = 0 WHERE id = ?1`).bind(offer.id, product.id).run();
-    offer.product_id = product.id;
-    existing = false;
+    const moved = await db
+      .prepare(`UPDATE offers SET product_id = ?2, active = 1, last_checked_at = NULL, fail_count = 0 WHERE id = ?1 AND product_id = ?3 AND active = 0 RETURNING product_id`)
+      .bind(offer.id, product.id, offer.product_id)
+      .first();
+    if (moved) {
+      existing = false;
+    } else {
+      // Iemand anders voegde dezelfde weggehaalde link net tegelijk toe: volg dat item.
+      await db.prepare(`DELETE FROM products WHERE id = ?1`).bind(product.id).run();
+    }
+    offer = moved ?? (await db.prepare(`SELECT product_id FROM offers WHERE id = ?1`).bind(offer.id).first());
   } else if (!offer) {
     await ensureCapacity(db);
     const shop = shopFromUrl(url);

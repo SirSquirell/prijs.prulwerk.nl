@@ -189,6 +189,23 @@ describe("link plakken", () => {
     expect(list.map((i) => i.shops)).toEqual([1, 1]);
   });
 
+  it("weggehaalde link tegelijk door twee mensen toegevoegd: samen één item, geen leeg item", async () => {
+    const { body } = await call("/api/items", mathijs, { body: { url: CB } });
+    await call(`/api/items/${body.id}/winkels`, mathijs, { body: { url: MM } });
+    const wrong = await env.DB.prepare("SELECT id FROM offers WHERE url = ?1").bind(MM).first();
+    await call(`/api/items/${body.id}/winkels/${wrong.id}`, mathijs, { method: "DELETE" });
+
+    const [a, b] = await Promise.all([
+      call("/api/items", mathijs, { body: { url: MM } }),
+      call("/api/items", sanne, { body: { url: MM } }),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(a.body.id).toBe(b.body.id);
+    expect([a.body.existing, b.body.existing].sort()).toEqual([false, true]);
+    const { n } = await env.DB.prepare("SELECT count(*) AS n FROM products p WHERE NOT EXISTS (SELECT 1 FROM offers WHERE product_id = p.id)").first();
+    expect(n).toBe(0);
+  });
+
   it("verkeerde winkel weg: de goede wordt daarna gewoon geaccepteerd", async () => {
     const AMZ = "https://www.amazon.nl/dp/B0F2TT8Q7M";
     const noEan = `<script type="application/ld+json">{"@type":"Product","name":"Switch 2","offers":{"@type":"Offer","price":460}}</script>`;
